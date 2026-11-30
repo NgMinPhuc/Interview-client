@@ -79,16 +79,16 @@ export function UsersSection() {
       key: 'email',
       header: 'Email',
       render: (row) => (
-        <span className="whitespace-nowrap">
+        <span className="whitespace-nowrap font-mono text-xs text-fg">
           {row.email}
-          {row.id === currentUser?.id ? <span className="ml-2 text-xs text-muted">(you)</span> : null}
+          {row.id === currentUser?.id ? <span className="ml-2 font-sans text-xs text-muted">(you)</span> : null}
         </span>
       ),
     },
     {
       key: 'fullName',
       header: 'Name',
-      render: (row) => row.fullName,
+      render: (row) => <span className="text-sm text-fg">{row.fullName}</span>,
     },
     {
       key: 'role',
@@ -101,13 +101,13 @@ export function UsersSection() {
             <Badge tone={row.role === 'ADMIN' ? 'accent' : 'neutral'}>{row.role}</Badge>
             <Button
               variant="ghost"
-              className="px-2 py-0 text-xs"
+              className="px-2 py-1 text-[10px]"
               disabled={isSelf}
               loading={pendingKeys.has(`role:${row.id}`)}
               aria-label={`Change role for ${row.email} to ${nextRole}`}
               onClick={() => roleMutation.mutate({ userId: row.id, role: nextRole })}
             >
-              to {nextRole}
+              Set {nextRole}
             </Button>
           </div>
         );
@@ -124,13 +124,13 @@ export function UsersSection() {
             <Badge tone={row.status === 'ACTIVE' ? 'accent' : 'danger'}>{row.status}</Badge>
             <Button
               variant={row.status === 'ACTIVE' ? 'danger' : 'ghost'}
-              className="px-2 py-0 text-xs"
+              className="px-2 py-1 text-[10px]"
               disabled={isSelf}
               loading={pendingKeys.has(`status:${row.id}`)}
               aria-label={`${row.status === 'ACTIVE' ? 'Disable' : 'Activate'} ${row.email}`}
               onClick={() => statusMutation.mutate({ userId: row.id, status: nextStatus })}
             >
-              {row.status === 'ACTIVE' ? 'disable' : 'activate'}
+              {row.status === 'ACTIVE' ? 'Disable' : 'Activate'}
             </Button>
           </div>
         );
@@ -140,7 +140,7 @@ export function UsersSection() {
       key: 'createdAt',
       header: 'Created',
       render: (row) => (
-        <time dateTime={row.createdAt} title={row.createdAt} className="whitespace-nowrap text-muted">
+        <time dateTime={row.createdAt} title={row.createdAt} className="whitespace-nowrap font-mono text-xs text-muted">
           {row.createdAt.slice(0, 10)}
         </time>
       ),
@@ -148,18 +148,18 @@ export function UsersSection() {
   ];
 
   return (
-    <TerminalWindow title="users" as="h2">
+    <TerminalWindow title="Users" as="h2">
       <div className="space-y-4">
         <div className="max-w-sm">
           <TextField
             label="Search users"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="email or name..."
+            placeholder="Filter by email or name"
           />
         </div>
 
-        {mutationError ? <ErrorBox title="update failed" message={describeError(mutationError)} /> : null}
+        {mutationError ? <ErrorBox title="Update failed" message={describeError(mutationError)} /> : null}
 
         {usersQuery.isPending ? (
           <AsciiSpinner label="Loading users" />
@@ -171,7 +171,7 @@ export function UsersSection() {
             columns={columns}
             rows={usersQuery.data}
             getRowKey={(row) => row.id}
-            emptyMessage="no matching users"
+            emptyMessage="No matching users"
           />
         )}
       </div>

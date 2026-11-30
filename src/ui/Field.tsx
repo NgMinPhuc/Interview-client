@@ -11,22 +11,18 @@ interface FieldProps {
 
 export function Field({ id, label, error, hint, children }: FieldProps) {
   return (
-    <div className="flex flex-col gap-1">
-      <label htmlFor={id} className="text-muted">
-        <span aria-hidden="true" className="text-accent">
-          {'> '}
-        </span>
+    <div className="flex flex-col gap-1.5">
+      <label htmlFor={id} className="font-sans text-sm font-medium text-muted">
         {label}
       </label>
       {children}
       {hint ? (
-        <p id={hintIdOf(id)} className="m-0 text-muted">
+        <p id={hintIdOf(id)} className="m-0 text-sm text-muted">
           {hint}
         </p>
       ) : null}
       {error ? (
-        <p id={errorIdOf(id)} className="m-0 text-danger">
-          <span aria-hidden="true">! </span>
+        <p id={errorIdOf(id)} className="m-0 text-sm font-medium text-danger">
           {error}
         </p>
       ) : null}

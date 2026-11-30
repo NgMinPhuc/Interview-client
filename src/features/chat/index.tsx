@@ -1,20 +1,51 @@
-import { useQuery } from '@tanstack/react-query';
-import { useCallback, useEffect, useReducer, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  useCallback,
+  useEffect,
+  useReducer,
+  useRef,
+  useState,
+  type FormEvent,
+  type KeyboardEvent,
+} from 'react';
+import { Navigate, Route, Routes } from 'react-router';
 import { useApi } from '../../api/ApiProvider';
 import { describeError } from '../../api/errors';
 import type { Card, Report, Session } from '../../api/types';
 import { useAuth } from '../../auth';
-import { AsciiSpinner, Badge, Button, EmptyState, ErrorBox, Prompt, TerminalWindow, TextArea } from '../../ui';
+import { AsciiSpinner, Badge, type BadgeTone, Button, EmptyState, ErrorBox } from '../../ui';
 import { INITIAL_CHAT_STATE, chatReducer } from './chatReducer';
-import { CvPanel } from './CvPanel';
+import { CvStudioPage } from './CvStudioPage';
 import { NewSessionForm } from './NewSessionForm';
+import { PaymentPage } from './PaymentPage';
+import { ProfilePage } from './ProfilePage';
 import { ReportPanel } from './ReportPanel';
+import { ReportsPage } from './ReportsPage';
 import { SessionSidebar } from './SessionSidebar';
 import { TurnCard } from './TurnCard';
 
-export default function ChatPage() {
+type ChatViewTab = 'chat' | 'report';
+
+const MODE_TONE: Record<Session['mode'], BadgeTone> = {
+  TOPIC: 'accent',
+  JD: 'warn',
+  PERSONALIZED: 'neutral',
+};
+
+function MenuIcon() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+      <rect x="2" y="3" width="12" height="2" fill="currentColor" />
+      <rect x="2" y="7" width="12" height="2" fill="currentColor" />
+      <rect x="2" y="11" width="12" height="2" fill="currentColor" />
+    </svg>
+  );
+}
+
+function InterviewWorkspace() {
   const { user, status: authStatus, logout } = useAuth();
   const api = useApi();
+  const queryClient = useQueryClient();
 
   const {
     data: sessionsPage,
@@ -31,15 +62,14 @@ export default function ChatPage() {
   const sessionsError = sessionsQueryError ? describeError(sessionsQueryError) : null;
 
   const [state, dispatch] = useReducer(chatReducer, INITIAL_CHAT_STATE);
+  const [activeTab, setActiveTab] = useState<ChatViewTab>('chat');
+  const [sidebarOpen, setSidebarOpen] = useState(false);
   const [answer, setAnswer] = useState('');
   const [reportLoading, setReportLoading] = useState(false);
   const [reportError, setReportError] = useState<string | null>(null);
 
-  const [cvOpen, setCvOpen] = useState(false);
-  const [jdId, setJdId] = useState<string | undefined>(undefined);
-  const [cvRefreshKey, setCvRefreshKey] = useState(0);
-
   const abortRef = useRef<AbortController | null>(null);
+  const streamEndRef = useRef<HTMLDivElement | null>(null);
 
   const cancelInFlight = useCallback(() => {
     abortRef.current?.abort();
@@ -49,6 +79,12 @@ export default function ChatPage() {
   useEffect(() => {
     return () => cancelInFlight();
   }, [cancelInFlight]);
+
+  useEffect(() => {
+    if (activeTab === 'chat' && typeof streamEndRef.current?.scrollIntoView === 'function') {
+      streamEndRef.current.scrollIntoView({ behavior: 'smooth', block: 'end' });
+    }
+  }, [activeTab, state.turns.length, state.currentCard?.cardId, state.streamingFeedback]);
 
   const loadReport = useCallback(
     async (sessionId: string, signal?: AbortSignal) => {
@@ -77,6 +113,8 @@ export default function ChatPage() {
     const controller = new AbortController();
     abortRef.current = controller;
 
+    setSidebarOpen(false);
+    setActiveTab('chat');
     setAnswer('');
     setReportLoading(false);
     setReportError(null);
@@ -106,6 +144,8 @@ export default function ChatPage() {
 
   const handleNewSession = () => {
     cancelInFlight();
+    setSidebarOpen(false);
+    setActiveTab('chat');
     setAnswer('');
     setReportLoading(false);
     setReportError(null);
@@ -114,6 +154,7 @@ export default function ChatPage() {
 
   const handleSessionStarted = (session: Session, firstCard: Card) => {
     cancelInFlight();
+    setActiveTab('chat');
     setAnswer('');
     setReportLoading(false);
     setReportError(null);
@@ -129,9 +170,15 @@ export default function ChatPage() {
     setReportLoading(false);
     dispatch({ type: 'LOAD_START' });
     try {
-      const started = await api.interview.startSession(state.session.id, { signal: controller.signal });
+      const started = await api.interview.startSession(state.session.id, {
+        signal: controller.signal,
+      });
       if (!controller.signal.aborted) {
-        dispatch({ type: 'SESSION_STARTED', session: started.session, firstCard: started.firstCard });
+        dispatch({
+          type: 'SESSION_STARTED',
+          session: started.session,
+          firstCard: started.firstCard,
+        });
         void fetchSessions();
       }
     } catch (err) {
@@ -164,7 +211,10 @@ export default function ChatPage() {
       dispatch({ type: 'STREAM_START', turnNo, answer: trimmed });
 
       let receivedNext = false;
-      for await (const event of api.interview.streamTurn({ sessionId, turnNo }, { signal: controller.signal })) {
+      for await (const event of api.interview.streamTurn(
+        { sessionId, turnNo },
+        { signal: controller.signal },
+      )) {
         if (controller.signal.aborted) return;
         if (event.type === 'feedback_delta') {
           dispatch({ type: 'FEEDBACK_DELTA', text: event.text });
@@ -189,7 +239,10 @@ export default function ChatPage() {
       }
 
       if (!receivedNext && !controller.signal.aborted) {
-        dispatch({ type: 'ERROR', message: 'Stream ended before the turn completed. Reload the session to continue.' });
+        dispatch({
+          type: 'ERROR',
+          message: 'Stream ended before the turn completed. Reload the session to continue.',
+        });
       }
     } catch (err) {
       if (!controller.signal.aborted) {
@@ -220,6 +273,7 @@ export default function ChatPage() {
       const ended = await api.interview.endSession(sessionId, { signal: controller.signal });
       if (controller.signal.aborted) return;
       dispatch({ type: 'SESSION_ENDED', session: ended });
+      setActiveTab('report');
       void loadReport(sessionId, controller.signal);
       void fetchSessions();
     } catch (err) {
@@ -239,167 +293,287 @@ export default function ChatPage() {
 
   const activeSession = state.session;
   const isBusy = state.phase !== 'idle';
+  const hasReportReady = activeSession?.status === 'COMPLETED';
+
+  const tabs: { id: ChatViewTab; label: string; indicator?: boolean }[] = [
+    { id: 'chat', label: 'Interview' },
+    { id: 'report', label: 'Report', indicator: hasReportReady },
+  ];
+
+  const maxBlocks = activeSession ? Math.max(1, Math.min(activeSession.maxTurns, 12)) : 0;
 
   return (
-    <div className="mx-auto flex min-h-screen max-w-7xl flex-col gap-4 p-4">
-      <header className="flex flex-wrap items-center justify-between gap-2 border border-border bg-surface px-3 py-2">
-        <div className="flex items-center gap-3">
-          <h1 className="m-0 text-base font-bold text-accent">mockterm://interview</h1>
-          {activeSession ? (
-            <div className="flex flex-wrap items-center gap-2 text-xs">
-              <Badge tone={activeSession.status === 'COMPLETED' ? 'neutral' : 'accent'}>
-                {activeSession.status}
-              </Badge>
-              <span className="text-muted">
-                {activeSession.turnsAsked}/{activeSession.maxTurns} turns
-              </span>
+    <div className="flex h-dvh overflow-hidden bg-bg text-fg">
+      <SessionSidebar
+        user={user}
+        sessions={sessions}
+        activeSessionId={activeSession?.id ?? null}
+        loading={sessionsLoading}
+        error={sessionsError}
+        mobileOpen={sidebarOpen}
+        onCloseMobile={() => setSidebarOpen(false)}
+        onSelectSession={(id) => void handleSelectSession(id)}
+        onNewSession={handleNewSession}
+        onRetryList={() => void fetchSessions()}
+        onLogout={() => void logout()}
+      />
+
+      <main className="flex min-w-0 flex-1 flex-col bg-bg">
+        {/* Top workspace header */}
+        <header className="flex h-14 shrink-0 items-center justify-between gap-3 border-b-2 border-border bg-surface px-4">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <button
+              type="button"
+              aria-label="Toggle sidebar"
+              aria-expanded={sidebarOpen}
+              onClick={() => setSidebarOpen((prev) => !prev)}
+              className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center border-2 border-border bg-bg text-fg hover:border-border-strong md:hidden"
+            >
+              <MenuIcon />
+            </button>
+            <h1 className="m-0 truncate font-sans text-base font-semibold tracking-tight text-fg sm:text-lg">
+              {activeSession ? activeSession.title : 'New Interview'}
+            </h1>
+            {activeSession ? (
+              <Badge tone={MODE_TONE[activeSession.mode]}>{activeSession.mode}</Badge>
+            ) : null}
+          </div>
+
+          <div className="flex shrink-0 items-center gap-3">
+            <div
+              role="tablist"
+              aria-label="Workspace views"
+              className="inline-flex border-2 border-border bg-bg"
+            >
+              {tabs.map((tab) => {
+                const isSelected = activeTab === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={isSelected}
+                    onClick={() => setActiveTab(tab.id)}
+                    className={`inline-flex cursor-pointer items-center gap-1.5 border-r-2 border-border px-3 py-1.5 font-sans text-xs font-semibold transition-colors last:border-r-0 ${
+                      isSelected
+                        ? 'border-accent bg-accent text-on-accent'
+                        : 'bg-bg text-muted hover:bg-elevated/60 hover:text-fg'
+                    }`}
+                  >
+                    <span>{tab.label}</span>
+                    {tab.indicator ? (
+                      <span
+                        aria-hidden="true"
+                        className={`h-1.5 w-1.5 ${isSelected ? 'bg-on-accent' : 'bg-green'}`}
+                      />
+                    ) : null}
+                  </button>
+                );
+              })}
+            </div>
+
+            {activeSession ? (
+              <div className="flex items-center gap-2.5">
+                <div
+                  className="hidden items-center gap-2 lg:flex"
+                  aria-label={`Progress: ${activeSession.turnsAsked} of ${activeSession.maxTurns} turns`}
+                >
+                  <div className="flex items-center gap-0.5" aria-hidden="true">
+                    {Array.from({ length: maxBlocks }, (_, idx) => {
+                      const filled = idx < activeSession.turnsAsked;
+                      return (
+                        <span
+                          key={idx}
+                          className={`h-2.5 w-2 border ${
+                            filled ? 'border-accent bg-accent' : 'border-border bg-bg'
+                          }`}
+                        />
+                      );
+                    })}
+                  </div>
+                  <span className="font-mono text-xs text-muted">
+                    {activeSession.turnsAsked}/{activeSession.maxTurns}
+                  </span>
+                </div>
+
+                {activeSession.status !== 'COMPLETED' ? (
+                  <Button
+                    variant="danger"
+                    className="px-2.5 py-1 text-xs"
+                    disabled={isBusy}
+                    onClick={() => void handleEndSession()}
+                  >
+                    End session
+                  </Button>
+                ) : null}
+              </div>
+            ) : null}
+          </div>
+        </header>
+
+        {/* Main workspace body */}
+        <div className="px-grid-bg flex min-h-0 flex-1 flex-col">
+          {state.error && activeTab === 'chat' ? (
+            <div className="shrink-0 px-4 pt-4">
+              <div className="mx-auto max-w-3xl">
+                <ErrorBox message={state.error} />
+              </div>
             </div>
           ) : null}
-        </div>
-        <Button
-          variant={cvOpen ? 'primary' : 'ghost'}
-          className="px-2 py-1 text-xs"
-          aria-expanded={cvOpen}
-          onClick={() => setCvOpen((prev) => !prev)}
-        >
-          CV advisor
-        </Button>
-      </header>
 
-      <div className="flex flex-1 flex-col gap-4 md:flex-row">
-        <SessionSidebar
-          user={user}
-          sessions={sessions}
-          activeSessionId={activeSession?.id ?? null}
-          loading={sessionsLoading}
-          error={sessionsError}
-          onSelectSession={(id) => void handleSelectSession(id)}
-          onNewSession={handleNewSession}
-          onRetryList={() => void fetchSessions()}
-          onLogout={() => void logout()}
-        />
-
-        <main className="min-w-0 flex-1 space-y-4">
-          {state.error ? <ErrorBox message={state.error} /> : null}
-
-          {state.phase === 'loading' ? (
-            <TerminalWindow title="loading" as="h2">
-              <div className="py-6 text-center">
+          {activeTab === 'chat' ? (
+            state.phase === 'loading' ? (
+              <div className="flex flex-1 items-center justify-center">
                 <AsciiSpinner label="Loading session" />
               </div>
-            </TerminalWindow>
-          ) : !activeSession ? (
-            <NewSessionForm
-              onStarted={handleSessionStarted}
-              onJdCreated={(id) => setJdId(id)}
-              onCvUploaded={() => setCvRefreshKey((k) => k + 1)}
-            />
-          ) : (
-            <>
-              <TerminalWindow
-                title={activeSession.title}
-                as="h2"
-                actions={
-                  activeSession.status !== 'COMPLETED' ? (
-                    <Button
-                      variant="danger"
-                      className="px-2 py-0.5 text-xs"
-                      disabled={isBusy}
-                      onClick={() => void handleEndSession()}
-                    >
-                      End session
-                    </Button>
-                  ) : null
-                }
-              >
-                <div className="space-y-4">
-                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-2 text-xs text-muted">
-                    <span>
-                      mode: <strong className="text-fg">{activeSession.mode}</strong>
-                    </span>
-                    <span>
-                      progress:{' '}
-                      <strong className="text-fg">
-                        {activeSession.turnsAsked}/{activeSession.maxTurns}
-                      </strong>
-                    </span>
-                  </div>
-
-                  {activeSession.status === 'READY' ? (
-                    <EmptyState
-                      title="session ready"
-                      hint="Launch this session to receive the first question."
-                      action={
-                        <Button onClick={() => void handleStartReadySession()}>Start session</Button>
-                      }
-                    />
-                  ) : null}
-
-                  {state.turns.length > 0 ? (
-                    <div className="space-y-3">
-                      {state.turns.map((turn) => (
-                        <TurnCard
-                          key={turn.turnNo}
-                          turn={turn}
-                          isStreaming={state.streamingTurnNo === turn.turnNo}
-                          streamingFeedback={state.streamingFeedback}
+            ) : !activeSession ? (
+              <div className="flex flex-1 overflow-y-auto">
+                <NewSessionForm
+                  onStarted={handleSessionStarted}
+                  onCvUploaded={() => {
+                    void queryClient.invalidateQueries({ queryKey: ['cv', 'profile', user?.id] });
+                  }}
+                />
+              </div>
+            ) : (
+              <>
+                {/* Scrollable centered conversation */}
+                <div className="flex-1 overflow-y-auto px-4 py-6">
+                  <div className="mx-auto max-w-3xl space-y-6">
+                    {activeSession.status === 'READY' ? (
+                      <div className="px-card p-6">
+                        <EmptyState
+                          title="Session ready"
+                          hint="Launch this session to receive the first question."
+                          action={
+                            <Button onClick={() => void handleStartReadySession()}>
+                              Start session
+                            </Button>
+                          }
                         />
-                      ))}
-                    </div>
-                  ) : null}
+                      </div>
+                    ) : null}
 
-                  {state.currentCard && activeSession.status !== 'COMPLETED' ? (
-                    <section
-                      aria-label="Current question"
-                      className="border border-accent bg-bg p-3 space-y-3"
-                    >
-                      <header className="flex flex-wrap items-center gap-2 text-xs">
-                        <Badge tone="accent">{state.currentCard.skillId}</Badge>
-                        <Badge tone="neutral">diff {state.currentCard.difficulty}</Badge>
-                      </header>
+                    {state.turns.map((turn) => (
+                      <TurnCard
+                        key={turn.turnNo}
+                        turn={turn}
+                        isStreaming={state.streamingTurnNo === turn.turnNo}
+                        streamingFeedback={state.streamingFeedback}
+                      />
+                    ))}
 
-                      <Prompt symbol=">">
-                        <span className="font-bold text-fg">{state.currentCard.question}</span>
-                      </Prompt>
+                    {state.currentCard && activeSession.status !== 'COMPLETED' ? (
+                      <section aria-label="Current question" className="px-card space-y-3 p-4">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span
+                            aria-hidden="true"
+                            className="inline-flex h-7 w-7 shrink-0 items-center justify-center border-2 border-accent bg-accent/15 font-sans text-xs font-bold text-accent"
+                          >
+                            AI
+                          </span>
+                          <span className="font-sans text-xs font-semibold uppercase tracking-wider text-fg">
+                            Interviewer
+                          </span>
+                          <Badge tone="accent">{state.currentCard.skillId}</Badge>
+                          <span className="border-2 border-border bg-bg px-1.5 py-0.5 font-mono text-[11px] text-muted">
+                            Level {state.currentCard.difficulty}
+                          </span>
+                        </div>
+                        <p className="m-0 font-sans text-sm leading-relaxed text-fg sm:text-[15px]">
+                          {state.currentCard.question}
+                        </p>
+                        {state.phase === 'submitting' ? (
+                          <div className="pt-1">
+                            <AsciiSpinner label="Evaluating answer" />
+                          </div>
+                        ) : null}
+                      </section>
+                    ) : null}
 
-                      <form onSubmit={handleAnswerSubmit} className="space-y-2">
-                        <TextArea
-                          label="your answer"
+                    {activeSession.status === 'COMPLETED' ? (
+                      <div className="px-card flex flex-wrap items-center justify-between gap-3 p-4 text-xs">
+                        <div className="space-y-0.5">
+                          <p className="m-0 font-sans text-sm font-semibold text-fg">
+                            Interview session completed
+                          </p>
+                          <p className="m-0 font-sans text-muted">
+                            Inspect your per-skill scores, coverage gaps, and RAG citations.
+                          </p>
+                        </div>
+                        <Button
+                          variant="primary"
+                          className="text-xs"
+                          onClick={() => setActiveTab('report')}
+                        >
+                          View skill report
+                        </Button>
+                      </div>
+                    ) : null}
+
+                    <div ref={streamEndRef} />
+                  </div>
+                </div>
+
+                {/* Pinned bottom composer */}
+                {state.currentCard && activeSession.status !== 'COMPLETED' ? (
+                  <div className="shrink-0 border-t-2 border-border bg-surface/95 px-4 py-3">
+                    <form onSubmit={handleAnswerSubmit} className="mx-auto max-w-3xl">
+                      <div className="border-2 border-border bg-bg p-3 transition-colors focus-within:border-accent">
+                        <textarea
+                          aria-label="Your answer"
                           value={answer}
                           onChange={(e) => setAnswer(e.target.value)}
                           onKeyDown={handleAnswerKeyDown}
-                          rows={4}
+                          rows={3}
                           disabled={isBusy}
-                          placeholder="Type your answer... (Ctrl/Cmd+Enter to submit)"
-                          hint="Press Ctrl+Enter or Cmd+Enter to submit."
+                          placeholder="Type your answer... (Ctrl+Enter to send)"
+                          className="w-full resize-none bg-transparent font-sans text-sm text-fg placeholder:text-muted focus:outline-none disabled:opacity-50"
                         />
-                        <div className="flex justify-end">
-                          <Button type="submit" loading={state.phase === 'submitting'} disabled={!answer.trim() || isBusy}>
+                        <div className="mt-2 flex items-center justify-between gap-2 border-t-2 border-border/60 pt-2">
+                          <span className="font-mono text-[11px] text-muted">
+                            Ctrl+Enter to send
+                          </span>
+                          <Button
+                            type="submit"
+                            loading={state.phase === 'submitting'}
+                            disabled={!answer.trim() || isBusy}
+                          >
                             Submit answer
                           </Button>
                         </div>
-                      </form>
-                    </section>
-                  ) : null}
-                </div>
-              </TerminalWindow>
-
-              {activeSession.status === 'COMPLETED' ? (
-                <ReportPanel
-                  report={state.report}
-                  loading={reportLoading}
-                  error={reportError}
-                  onRetry={handleRetryReport}
-                />
-              ) : null}
-            </>
+                      </div>
+                    </form>
+                  </div>
+                ) : null}
+              </>
+            )
+          ) : (
+            <div className="flex-1 overflow-y-auto">
+              <ReportPanel
+                report={state.report}
+                loading={reportLoading}
+                error={reportError}
+                onRetry={handleRetryReport}
+                sessionCompleted={activeSession?.status === 'COMPLETED'}
+              />
+            </div>
           )}
-        </main>
-
-        {cvOpen ? (
-          <CvPanel jdId={jdId} profileRefreshKey={cvRefreshKey} onClose={() => setCvOpen(false)} />
-        ) : null}
-      </div>
+        </div>
+      </main>
     </div>
+  );
+}
+
+export default function ChatPage() {
+  return (
+    <Routes>
+      <Route index element={<InterviewWorkspace />} />
+      <Route path="cv" element={<CvStudioPage />} />
+      <Route path="reports" element={<ReportsPage />} />
+      <Route path="profile" element={<ProfilePage />} />
+      <Route path="payment" element={<PaymentPage />} />
+      <Route path="*" element={<Navigate to="/app" replace />} />
+    </Routes>
   );
 }

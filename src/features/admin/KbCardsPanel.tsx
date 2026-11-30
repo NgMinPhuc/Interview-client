@@ -18,9 +18,9 @@ import { adminKeys } from './queries';
 type StatusFilter = '' | KbCard['status'];
 
 const STATUS_OPTIONS = [
-  { value: '', label: 'ALL' },
-  { value: 'ACTIVE', label: 'ACTIVE' },
-  { value: 'REJECTED', label: 'REJECTED' },
+  { value: '', label: 'All' },
+  { value: 'ACTIVE', label: 'Active' },
+  { value: 'REJECTED', label: 'Rejected' },
 ];
 
 /** Filterable Knowledge Base cards table with reject action. */
@@ -63,21 +63,21 @@ export function KbCardsPanel() {
     {
       key: 'id',
       header: 'ID',
-      render: (row) => <span className="whitespace-nowrap text-xs text-muted">{row.id}</span>,
+      render: (row) => <span className="whitespace-nowrap font-mono text-xs text-muted">{row.id}</span>,
     },
     {
       key: 'skillId',
       header: 'Skill',
-      render: (row) => <span className="whitespace-nowrap text-accent">{row.skillId}</span>,
+      render: (row) => <span className="whitespace-nowrap font-mono text-xs text-accent">{row.skillId}</span>,
     },
     {
       key: 'question',
       header: 'Question',
-      render: (row) => <span className="block max-w-md">{row.question}</span>,
+      render: (row) => <span className="block max-w-md text-sm text-fg">{row.question}</span>,
     },
     {
       key: 'nuggets',
-      header: 'Nuggets',
+      header: 'Key Points',
       render: (row) => (
         <ul className="m-0 list-disc pl-4 text-xs text-muted">
           {row.nuggets.map((nugget, index) => (
@@ -90,7 +90,7 @@ export function KbCardsPanel() {
       key: 'verified',
       header: 'Verified',
       render: (row) => (
-        <Badge tone={row.verified ? 'accent' : 'warn'}>{row.verified ? 'verified' : 'unverified'}</Badge>
+        <Badge tone={row.verified ? 'accent' : 'warn'}>{row.verified ? 'Verified' : 'Unverified'}</Badge>
       ),
     },
     {
@@ -104,20 +104,20 @@ export function KbCardsPanel() {
       render: (row) => (
         <Button
           variant="danger"
-          className="px-2 py-0 text-xs"
+          className="px-2 py-1 text-[10px]"
           disabled={row.status === 'REJECTED'}
           loading={rejectingIds.has(row.id)}
           aria-label={`Reject card ${row.id}`}
           onClick={() => rejectMutation.mutate(row.id)}
         >
-          reject
+          Reject
         </Button>
       ),
     },
   ];
 
   return (
-    <TerminalWindow title="kb cards" as="h2">
+    <TerminalWindow title="Knowledge Base Cards" as="h2">
       <div className="space-y-4">
         <div className="grid gap-3 sm:grid-cols-2 md:max-w-xl">
           <TextField
@@ -134,7 +134,7 @@ export function KbCardsPanel() {
           />
         </div>
 
-        {rejectMutation.error ? <ErrorBox title="reject failed" message={describeError(rejectMutation.error)} /> : null}
+        {rejectMutation.error ? <ErrorBox title="Reject failed" message={describeError(rejectMutation.error)} /> : null}
 
         {cardsQuery.isPending ? (
           <AsciiSpinner label="Loading KB cards" />
@@ -146,7 +146,7 @@ export function KbCardsPanel() {
             columns={columns}
             rows={cardsQuery.data}
             getRowKey={(row) => row.id}
-            emptyMessage="no matching cards"
+            emptyMessage="No matching cards"
           />
         )}
       </div>

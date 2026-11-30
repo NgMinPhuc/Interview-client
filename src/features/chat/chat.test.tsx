@@ -1,47 +1,69 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { Route, Routes } from 'react-router';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { REFRESH_STORAGE_KEY } from '../../auth/AuthProvider';
-import { renderSignedIn } from '../../test/utils';
+import { renderSignedIn, type TEST_USERS } from '../../test/utils';
 import ChatPage from './index';
+
+function renderApp(who: keyof typeof TEST_USERS = 'dev', route = '/app') {
+  return renderSignedIn(
+    <Routes>
+      <Route path="/app/*" element={<ChatPage />} />
+    </Routes>,
+    who,
+    { route },
+  );
+}
 
 describe('ChatPage', () => {
   beforeEach(() => {
     sessionStorage.clear();
   });
 
-  it('renders session history, user badge, and hides /admin link for candidate', async () => {
-    await renderSignedIn(<ChatPage />, 'dev', { route: '/app' });
+  it('renders session history, workspace nav links, user badge, and hides Admin link for candidate', async () => {
+    await renderApp('dev', '/app');
 
     expect(await screen.findByText('Dev Candidate')).toBeInTheDocument();
-    expect(screen.getByText('[CANDIDATE]')).toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: '/admin' })).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'logout' })).toBeInTheDocument();
+    expect(screen.getByText('CANDIDATE')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Admin' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Sign out' })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Interview' })).toBeInTheDocument();
+
+    expect(screen.getByRole('link', { name: 'CV Review Studio' })).toHaveAttribute('href', '/app/cv');
+    expect(screen.getByRole('link', { name: 'Reports & Analytics' })).toHaveAttribute('href', '/app/reports');
+    expect(screen.getByRole('link', { name: 'Profile' })).toHaveAttribute('href', '/app/profile');
+    expect(screen.getByRole('link', { name: 'Billing' })).toHaveAttribute('href', '/app/payment');
 
     expect(await screen.findByText('topic: go concurrency')).toBeInTheDocument();
     expect(screen.getByText('jd: backend engineer (postgres)')).toBeInTheDocument();
   });
 
-  it('shows /admin link when signed in as ADMIN', async () => {
-    await renderSignedIn(<ChatPage />, 'admin', { route: '/app' });
+  it('shows Admin link when signed in as ADMIN', async () => {
+    await renderApp('admin', '/app');
 
     expect(await screen.findByText('Ada Admin')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: '/admin' })).toHaveAttribute('href', '/admin');
+    expect(screen.getByRole('link', { name: 'Admin' })).toHaveAttribute('href', '/admin');
   });
 
-  it('reveals conditional fields for JD and PERSONALIZED modes', async () => {
+  it('reveals conditional fields for JD and PERSONALIZED modes and fills topic from starter chip', async () => {
     const user = userEvent.setup();
-    await renderSignedIn(<ChatPage />, 'dev', { route: '/app' });
+    await renderApp('dev', '/app');
 
-    const modeSelect = await screen.findByLabelText(/mode/i);
-    expect(screen.getByLabelText(/topic/i)).toBeInTheDocument();
+    const topicInput = await screen.findByLabelText(/topic/i);
+    expect(topicInput).toBeInTheDocument();
     expect(screen.queryByLabelText(/job description/i)).not.toBeInTheDocument();
 
-    await user.selectOptions(modeSelect, 'JD');
+    // Clicking a starter topic chip populates the topic field
+    await user.click(screen.getByRole('button', { name: 'postgres indexing' }));
+    expect(topicInput).toHaveValue('postgres indexing');
+
+    const modeGroup = screen.getByRole('group', { name: 'Interview mode' });
+    await user.click(within(modeGroup).getByRole('button', { name: /^JD/i }));
     expect(screen.getByLabelText(/job description/i)).toBeInTheDocument();
     expect(screen.queryByLabelText(/cv text/i)).not.toBeInTheDocument();
 
-    await user.selectOptions(modeSelect, 'PERSONALIZED');
+    await user.click(within(modeGroup).getByRole('button', { name: /^PERSONALIZED/i }));
     expect(screen.getByLabelText(/job description/i)).toBeInTheDocument();
     expect(screen.getByLabelText(/cv text/i)).toBeInTheDocument();
     expect(screen.getByLabelText(/cv file/i)).toBeInTheDocument();
@@ -49,7 +71,7 @@ describe('ChatPage', () => {
 
   it('creates & starts a session, streams feedback, expands sources, and ends session with report', async () => {
     const user = userEvent.setup();
-    await renderSignedIn(<ChatPage />, 'dev', { route: '/app' });
+    await renderApp('dev', '/app');
 
     await user.type(await screen.findByLabelText(/topic/i), 'go concurrency');
     await user.selectOptions(screen.getByLabelText(/max turns/i), '2');
@@ -59,8 +81,8 @@ describe('ChatPage', () => {
     expect(
       await screen.findByText('How do you stop a goroutine leak when a consumer exits early?'),
     ).toBeInTheDocument();
-    expect(screen.getByText('[go.concurrency]')).toBeInTheDocument();
-    expect(screen.getAllByText('1/2 turns').length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByText('go.concurrency')).toBeInTheDocument();
+    expect(screen.getByLabelText('Progress: 1 of 2 turns')).toBeInTheDocument();
 
     // Submit an answer
     const answerBox = screen.getByLabelText(/your answer/i);
@@ -72,7 +94,7 @@ describe('ChatPage', () => {
     await waitFor(() => {
       expect(within(turn1).getByText(/Covered:/)).toBeInTheDocument();
     });
-    expect(await within(turn1).findByText('[advance]')).toBeInTheDocument();
+    expect(await within(turn1).findByText('advance')).toBeInTheDocument();
     expect(within(turn1).getByText('Moving to the next skill.')).toBeInTheDocument();
 
     // Expand RAG sources
@@ -81,16 +103,16 @@ describe('ChatPage', () => {
     expect(within(turn1).getByText('Go Concurrency Patterns: Context')).toBeInTheDocument();
     expect(within(turn1).getByText('Cancellation > Done channel')).toBeInTheDocument();
 
-    // End session and view skill report
+    // End session and view skill report (switches to Report tab automatically)
     await user.click(screen.getByRole('button', { name: 'End session' }));
     const reportSection = await screen.findByRole('region', { name: 'skill-report' });
-    expect(await within(reportSection).findByText('[score 100%]')).toBeInTheDocument();
+    expect(await within(reportSection).findByText('score 100%')).toBeInTheDocument();
     expect(within(reportSection).getByText('Go Concurrency Patterns: Context')).toBeInTheDocument();
   });
 
   it('loads an existing completed session and its skill report from the sidebar', async () => {
     const user = userEvent.setup();
-    await renderSignedIn(<ChatPage />, 'dev', { route: '/app' });
+    await renderApp('dev', '/app');
 
     const seededBtn = await screen.findByRole('button', { name: /topic: go concurrency/i });
     await user.click(seededBtn);
@@ -98,44 +120,22 @@ describe('ChatPage', () => {
     expect(await screen.findByRole('article', { name: 'Turn 1' })).toBeInTheDocument();
     expect(screen.getByRole('article', { name: 'Turn 2' })).toBeInTheDocument();
 
+    // Switch to Report tab to inspect skill breakdown
+    await user.click(screen.getByRole('tab', { name: 'Report' }));
     const reportSection = await screen.findByRole('region', { name: 'skill-report' });
     expect(await within(reportSection).findByText('go.concurrency')).toBeInTheDocument();
     expect(within(reportSection).getByText('postgres.indexing')).toBeInTheDocument();
 
-    // Clicking New session returns to the new session form
-    await user.click(screen.getByRole('button', { name: 'New session' }));
+    // Clicking + New Interview returns to the new session form on Interview tab
+    await user.click(screen.getByRole('button', { name: '+ New Interview' }));
     expect(screen.getByRole('region', { name: 'new-session' })).toBeInTheDocument();
-  });
-
-  it('toggles CV advisor panel, uploads CV, and streams improvement suggestions', async () => {
-    const user = userEvent.setup();
-    await renderSignedIn(<ChatPage />, 'dev', { route: '/app' });
-
-    await user.click(await screen.findByRole('button', { name: 'CV advisor' }));
-    const cvAside = await screen.findByRole('complementary', { name: 'CV profile and suggestions' });
-    expect(within(cvAside).getByText(/no cv uploaded/i)).toBeInTheDocument();
-
-    await user.type(within(cvAside).getByLabelText(/upload cv/i), 'Built Go and React services.');
-    await user.click(within(cvAside).getByRole('button', { name: 'Save CV' }));
-
-    expect(await within(cvAside).findByText('[go.concurrency: STRONG]')).toBeInTheDocument();
-    expect(within(cvAside).getByText('[react.hooks: STRONG]')).toBeInTheDocument();
-
-    await user.click(within(cvAside).getByRole('button', { name: 'Suggest improvements' }));
-    expect(await within(cvAside).findByText('Experience > Payments API')).toBeInTheDocument();
-    expect(within(cvAside).getByText('[PASS]')).toBeInTheDocument();
-    expect(await within(cvAside).findByText('Projects > Analytics DB')).toBeInTheDocument();
-    expect(within(cvAside).getByText('[DOWNGRADED]')).toBeInTheDocument();
-
-    // Ensure sessionStorage token wasn't accidentally cleared
-    expect(sessionStorage.getItem(REFRESH_STORAGE_KEY)).not.toBeNull();
   });
 
   it('rejects unsupported and oversized CV files in PERSONALIZED mode', async () => {
     const user = userEvent.setup({ applyAccept: false });
-    await renderSignedIn(<ChatPage />, 'dev', { route: '/app' });
+    await renderApp('dev', '/app');
 
-    await user.selectOptions(await screen.findByLabelText(/mode/i), 'PERSONALIZED');
+    await user.click(await screen.findByRole('button', { name: /^PERSONALIZED/i }));
     const fileInput = screen.getByLabelText(/cv file/i);
 
     const badTypeFile = new File(['%PDF-1.4'], 'resume.pdf', { type: 'application/pdf' });
@@ -149,11 +149,10 @@ describe('ChatPage', () => {
     expect(screen.queryByText(/Selected: huge\.txt/)).not.toBeInTheDocument();
   });
 
-  it('submits answer via Ctrl+Enter and preserves CV profile on upload validation error', async () => {
+  it('submits answer via Ctrl+Enter', async () => {
     const user = userEvent.setup();
-    await renderSignedIn(<ChatPage />, 'dev', { route: '/app' });
+    await renderApp('dev', '/app');
 
-    // Start a session and submit answer with Ctrl+Enter
     await user.type(await screen.findByLabelText(/topic/i), 'go concurrency');
     await user.click(screen.getByRole('button', { name: 'Start interview' }));
 
@@ -164,16 +163,99 @@ describe('ChatPage', () => {
     await waitFor(() => {
       expect(within(turn1).getByText(/Covered:/)).toBeInTheDocument();
     });
+  });
 
-    // Open CV advisor, upload a valid CV, then submit an empty update and ensure profile stays visible
-    await user.click(screen.getByRole('button', { name: 'CV advisor' }));
-    const cvAside = await screen.findByRole('complementary', { name: 'CV profile and suggestions' });
-    await user.type(within(cvAside).getByLabelText(/upload cv/i), 'Built Go services.');
-    await user.click(within(cvAside).getByRole('button', { name: 'Save CV' }));
-    expect(await within(cvAside).findByText('[go.concurrency: STRONG]')).toBeInTheDocument();
+  it('navigates to /app/cv (CV Review Studio), uploads CV, preserves profile on empty error, and streams diff suggestions', async () => {
+    const user = userEvent.setup();
+    await renderApp('dev', '/app');
 
-    await user.click(within(cvAside).getByRole('button', { name: 'Save CV' }));
-    expect(await within(cvAside).findByText(/The CV is empty/i)).toBeInTheDocument();
-    expect(within(cvAside).getByText('[go.concurrency: STRONG]')).toBeInTheDocument();
+    await user.click(await screen.findByRole('link', { name: 'CV Review Studio' }));
+    expect(await screen.findByRole('heading', { name: 'CV Review Studio' })).toBeInTheDocument();
+    expect(screen.queryByRole('complementary', { name: 'Sessions and account' })).not.toBeInTheDocument();
+
+    const skillMatrix = screen.getByRole('region', { name: 'Skill Matrix' });
+    expect(within(skillMatrix).getByText(/no cv uploaded/i)).toBeInTheDocument();
+
+    await user.type(screen.getByLabelText(/upload cv/i), 'Built Go and React services.');
+    await user.click(screen.getByRole('button', { name: 'Save CV' }));
+
+    expect(await within(skillMatrix).findByText('go.concurrency')).toBeInTheDocument();
+    expect(within(skillMatrix).getByText('react.hooks')).toBeInTheDocument();
+
+    // Empty update shows validation error while preserving extracted skill matrix
+    await user.click(screen.getByRole('button', { name: 'Save CV' }));
+    expect(await screen.findByText(/The CV is empty/i)).toBeInTheDocument();
+    expect(within(skillMatrix).getByText('go.concurrency')).toBeInTheDocument();
+
+    // Stream side-by-side diff rewrite suggestions
+    const diffBoard = screen.getByRole('region', { name: 'Side-by-side diff review board' });
+    await user.click(within(diffBoard).getByRole('button', { name: 'Suggest improvements' }));
+
+    expect(await within(diffBoard).findByText('Experience > Payments API')).toBeInTheDocument();
+    expect(within(diffBoard).getByText('PASS')).toBeInTheDocument();
+    expect(await within(diffBoard).findByText('Projects > Analytics DB')).toBeInTheDocument();
+    expect(within(diffBoard).getByText('DOWNGRADED')).toBeInTheDocument();
+
+    expect(sessionStorage.getItem(REFRESH_STORAGE_KEY)).not.toBeNull();
+  });
+
+  it('navigates to /app/reports (Reports Dashboard) and displays KPI summary and selected report', async () => {
+    const user = userEvent.setup();
+    await renderApp('dev', '/app');
+
+    await user.click(await screen.findByRole('link', { name: 'Reports & Analytics' }));
+    expect(await screen.findByRole('heading', { name: 'Reports & Analytics' })).toBeInTheDocument();
+    expect(screen.queryByRole('complementary', { name: 'Sessions and account' })).not.toBeInTheDocument();
+
+    const kpiSection = screen.getByRole('region', { name: 'Session summary metrics' });
+    expect(within(kpiSection).getByText('Total Sessions')).toBeInTheDocument();
+    expect(within(kpiSection).getByText('Completed Sessions')).toBeInTheDocument();
+
+    const reportSection = await screen.findByRole('region', { name: 'skill-report' });
+    expect(await within(reportSection).findByText('go.concurrency')).toBeInTheDocument();
+    expect(within(reportSection).getByText('postgres.indexing')).toBeInTheDocument();
+  });
+
+  it('navigates to /app/profile (Profile Page) and displays account identity and quick actions', async () => {
+    const user = userEvent.setup();
+    await renderApp('dev', '/app');
+
+    await user.click(await screen.findByRole('link', { name: 'Profile' }));
+    expect(await screen.findByRole('heading', { name: 'Candidate Profile' })).toBeInTheDocument();
+    expect(screen.queryByRole('complementary', { name: 'Sessions and account' })).not.toBeInTheDocument();
+
+    const identitySection = screen.getByRole('region', { name: 'Account identity' });
+    expect(within(identitySection).getByText('Dev Candidate')).toBeInTheDocument();
+    expect(within(identitySection).getByText('dev@example.com')).toBeInTheDocument();
+    expect(within(identitySection).getByText('CANDIDATE')).toBeInTheDocument();
+    expect(within(identitySection).getByText('ACTIVE')).toBeInTheDocument();
+
+    expect(screen.getByRole('link', { name: 'Open Interview Chat' })).toHaveAttribute('href', '/app');
+    expect(screen.getByRole('link', { name: 'Launch CV Studio' })).toHaveAttribute('href', '/app/cv');
+    expect(screen.getByRole('link', { name: 'Explore Reports' })).toHaveAttribute('href', '/app/reports');
+  });
+
+  it('navigates to /app/payment (Plans & Billing), toggles annual cycle, and switches plans locally', async () => {
+    const user = userEvent.setup();
+    await renderApp('dev', '/app');
+
+    await user.click(await screen.findByRole('link', { name: 'Billing' }));
+    expect(await screen.findByRole('heading', { name: 'Plans & Billing' })).toBeInTheDocument();
+    expect(screen.getByText(/All features are currently free/i)).toBeInTheDocument();
+
+    // Switch billing cycle to Annual
+    const cycleGroup = screen.getByRole('group', { name: 'Billing cycle' });
+    await user.click(within(cycleGroup).getByRole('button', { name: /Annual/i }));
+    const proCard = screen.getByRole('article', { name: 'Pro plan' });
+    expect(within(proCard).getByText('$15')).toBeInTheDocument();
+
+    // Select Pro plan locally
+    await user.click(within(proCard).getByRole('button', { name: 'Select Plan' }));
+    expect(within(proCard).getByRole('button', { name: 'Current Plan' })).toBeDisabled();
+    expect(screen.getByText(/Plan updated to Pro/i)).toBeInTheDocument();
+
+    // Mock payment method and invoice history
+    expect(screen.getByText('Visa •••• 4242')).toBeInTheDocument();
+    expect(screen.getByText('INV-2026-004')).toBeInTheDocument();
   });
 });
