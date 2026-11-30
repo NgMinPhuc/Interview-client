@@ -22,18 +22,17 @@ const JOB_TONES: Record<BuildJob['status'], BadgeTone> = {
   FAILED: 'danger',
 };
 
-const BAR_WIDTH = 10;
+const BAR_BLOCKS = 10;
 
-function formatAsciiProgress(progress: number): { pct: number; bar: string } {
+function computeProgress(progress: number): { pct: number; filled: number } {
   const safe = Number.isFinite(progress) ? progress : 0;
   const clamped = Math.max(0, Math.min(1, safe));
   const pct = Math.round(clamped * 100);
-  const filled = Math.round(clamped * BAR_WIDTH);
-  const bar = `[${'█'.repeat(filled)}${'░'.repeat(BAR_WIDTH - filled)}] ${pct}%`;
-  return { pct, bar };
+  const filled = Math.round(clamped * BAR_BLOCKS);
+  return { pct, filled };
 }
 
-/** Build jobs panel with ASCII progress bars and a form to start a new build job. */
+/** Build jobs panel with segmented pixel progress bars and a form to start a new build job. */
 export function BuildJobsPanel() {
   const api = useApi();
   const queryClient = useQueryClient();
@@ -80,12 +79,12 @@ export function BuildJobsPanel() {
     {
       key: 'id',
       header: 'Job ID',
-      render: (row) => <span className="whitespace-nowrap text-xs text-muted">{row.id}</span>,
+      render: (row) => <span className="whitespace-nowrap font-mono text-xs text-muted">{row.id}</span>,
     },
     {
       key: 'skillIds',
       header: 'Skills',
-      render: (row) => <span className="text-accent">{row.skillIds.join(', ')}</span>,
+      render: (row) => <span className="font-mono text-xs text-accent">{row.skillIds.join(', ')}</span>,
     },
     {
       key: 'status',
@@ -96,18 +95,34 @@ export function BuildJobsPanel() {
       key: 'progress',
       header: 'Progress',
       render: (row) => {
-        const { pct, bar } = formatAsciiProgress(row.progress);
+        const { pct, filled } = computeProgress(row.progress);
+        const fillClass =
+          row.status === 'FAILED'
+            ? 'border-danger bg-danger'
+            : pct === 100
+              ? 'border-green bg-green'
+              : 'border-accent bg-accent';
         return (
-          <span
+          <div
             role="progressbar"
             aria-label={`Progress for ${row.id}`}
             aria-valuenow={pct}
             aria-valuemin={0}
             aria-valuemax={100}
-            className="whitespace-nowrap font-mono text-sm"
+            className="inline-flex items-center gap-2 whitespace-nowrap"
           >
-            {bar}
-          </span>
+            <span aria-hidden="true" className="inline-flex items-center gap-0.5">
+              {Array.from({ length: BAR_BLOCKS }, (_, idx) => (
+                <span
+                  key={idx}
+                  className={`inline-block h-3 w-2 border ${
+                    idx < filled ? fillClass : 'border-border bg-elevated'
+                  }`}
+                />
+              ))}
+            </span>
+            <span className="font-mono text-xs tabular-nums text-muted">{pct}%</span>
+          </div>
         );
       },
     },
@@ -115,7 +130,7 @@ export function BuildJobsPanel() {
       key: 'createdAt',
       header: 'Created',
       render: (row) => (
-        <time dateTime={row.createdAt} title={row.createdAt} className="whitespace-nowrap text-muted">
+        <time dateTime={row.createdAt} title={row.createdAt} className="whitespace-nowrap font-mono text-xs text-muted">
           {row.createdAt.slice(0, 10)}
         </time>
       ),
@@ -123,7 +138,7 @@ export function BuildJobsPanel() {
   ];
 
   return (
-    <TerminalWindow title="build jobs" as="h2">
+    <TerminalWindow title="Build Jobs" as="h2">
       <div className="space-y-4">
         <form onSubmit={handleSubmit} className="flex flex-col gap-3 sm:flex-row sm:items-end">
           <div className="flex-1 sm:max-w-md">
@@ -141,11 +156,11 @@ export function BuildJobsPanel() {
             />
           </div>
           <Button type="submit" loading={startMutation.isPending}>
-            start build job
+            Start build job
           </Button>
         </form>
 
-        {startMutation.error ? <ErrorBox title="start failed" message={describeError(startMutation.error)} /> : null}
+        {startMutation.error ? <ErrorBox title="Start failed" message={describeError(startMutation.error)} /> : null}
 
         {jobsQuery.isPending ? (
           <AsciiSpinner label="Loading build jobs" />
@@ -157,7 +172,7 @@ export function BuildJobsPanel() {
             columns={columns}
             rows={jobsQuery.data}
             getRowKey={(row) => row.id}
-            emptyMessage="no build jobs"
+            emptyMessage="No build jobs"
           />
         )}
       </div>

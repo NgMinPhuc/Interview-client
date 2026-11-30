@@ -1,52 +1,105 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { Route, Routes } from 'react-router';
 import { describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../../api';
 import { RequireRole } from '../../auth';
 import { createTestApi, renderSignedIn } from '../../test/utils';
 import AdminPage from './index';
 
-function renderAdmin(opts?: ReturnType<typeof createTestApi>) {
+function renderAdmin(options?: { ctx?: ReturnType<typeof createTestApi>; route?: string }) {
+  const route = options?.route ?? '/admin';
+  const ctx = options?.ctx;
   return renderSignedIn(
-    <RequireRole role="ADMIN">
-      <AdminPage />
-    </RequireRole>,
+    <Routes>
+      <Route element={<RequireRole role="ADMIN" />}>
+        <Route path="/admin/*" element={<AdminPage />} />
+      </Route>
+      <Route path="/app" element={<div>Candidate App</div>} />
+    </Routes>,
     'admin',
-    opts ? { api: opts.api, tokens: opts.tokens, route: '/admin' } : { route: '/admin' },
+    ctx ? { api: ctx.api, tokens: ctx.tokens, route } : { route },
   );
 }
 
 describe('AdminPage', () => {
-  it('renders header navigation and summary stats cards', async () => {
+  it('renders dedicated admin console shell, overview KPIs, quick actions, and recent build jobs at /admin', async () => {
     const ctx = createTestApi();
-    await renderAdmin(ctx);
+    await renderAdmin({ ctx, route: '/admin' });
 
-    expect(await screen.findByText(/admin@example\.com/)).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'cd /app' })).toHaveAttribute('href', '/app');
-    expect(screen.getByRole('button', { name: 'logout' })).toBeInTheDocument();
+    const sidebar = await screen.findByRole('complementary', { name: 'Admin sidebar' });
+    expect(within(sidebar).getByText('ADMIN CONSOLE')).toBeInTheDocument();
+    expect(within(sidebar).getByText('admin@example.com')).toBeInTheDocument();
+    expect(within(sidebar).getByRole('link', { name: 'Overview' })).toHaveAttribute('href', '/admin');
+    expect(within(sidebar).getByRole('link', { name: 'Users Directory' })).toHaveAttribute('href', '/admin/users');
+    expect(within(sidebar).getByRole('link', { name: 'Knowledge Base' })).toHaveAttribute('href', '/admin/kb');
+    expect(within(sidebar).getByRole('link', { name: 'Build Jobs' })).toHaveAttribute('href', '/admin/jobs');
+    expect(within(sidebar).getByRole('link', { name: 'Switch to Candidate App' })).toHaveAttribute('href', '/app');
+    expect(within(sidebar).getByRole('button', { name: 'Sign out' })).toBeInTheDocument();
 
+    // Header title and breadcrumb
+    expect(screen.getByRole('heading', { level: 1, name: 'Overview' })).toBeInTheDocument();
+    const breadcrumb = screen.getByRole('navigation', { name: 'Breadcrumb' });
+    expect(breadcrumb).toHaveTextContent('Admin');
+    expect(breadcrumb).toHaveTextContent('Overview');
+
+    // System stats KPIs
     const expectedStats = await ctx.api.admin.getStats();
-    const statsSection = screen.getByRole('region', { name: 'stats' });
-    await within(statsSection).findByText('users');
-    expect(within(statsSection).getByText('users').closest('div')).toHaveTextContent(String(expectedStats.users));
-    expect(within(statsSection).getByText('sessions').closest('div')).toHaveTextContent(
+    const statsSection = screen.getByRole('region', { name: 'System stats' });
+    await within(statsSection).findByText('Users');
+    expect(within(statsSection).getByText('Users').closest('div')).toHaveTextContent(String(expectedStats.users));
+    expect(within(statsSection).getByText('Sessions').closest('div')).toHaveTextContent(
       String(expectedStats.sessions),
     );
-    expect(within(statsSection).getByText('active cards').closest('div')).toHaveTextContent(
+    expect(within(statsSection).getByText('Active Cards').closest('div')).toHaveTextContent(
       String(expectedStats.activeCards),
     );
-    expect(within(statsSection).getByText('rejected cards').closest('div')).toHaveTextContent(
+    expect(within(statsSection).getByText('Rejected Cards').closest('div')).toHaveTextContent(
       String(expectedStats.rejectedCards),
     );
-    expect(within(statsSection).getByText('running jobs').closest('div')).toHaveTextContent(
+    expect(within(statsSection).getByText('Running Jobs').closest('div')).toHaveTextContent(
       String(expectedStats.runningJobs),
+    );
+
+    // Quick actions & recent build jobs widget
+    const quickActions = screen.getByRole('region', { name: 'Quick Actions' });
+    expect(within(quickActions).getByRole('link', { name: /Users Directory/ })).toHaveAttribute('href', '/admin/users');
+    expect(within(quickActions).getByRole('link', { name: /Knowledge Base/ })).toHaveAttribute('href', '/admin/kb');
+    expect(within(quickActions).getByRole('link', { name: /Build Jobs/ })).toHaveAttribute('href', '/admin/jobs');
+
+    const recentJobs = screen.getByRole('region', { name: 'Recent Build Jobs' });
+    expect(await within(recentJobs).findByText('job_seed_1')).toBeInTheDocument();
+    expect(within(recentJobs).getByRole('progressbar', { name: 'Progress for job_seed_1' })).toHaveAttribute(
+      'aria-valuenow',
+      '100',
     );
   });
 
-  it('lists users, filters by search, and updates role and status', async () => {
+  it('navigates between all 4 admin routes via the sidebar', async () => {
     const user = userEvent.setup();
-    await renderAdmin();
+    await renderAdmin({ route: '/admin' });
 
+    const nav = await screen.findByRole('navigation', { name: 'Admin navigation' });
+    expect(within(nav).getByRole('link', { name: 'Overview' })).toHaveAttribute('aria-current', 'page');
+
+    await user.click(within(nav).getByRole('link', { name: 'Users Directory' }));
+    expect(await screen.findByRole('heading', { level: 1, name: 'Users Directory' })).toBeInTheDocument();
+    expect(within(nav).getByRole('link', { name: 'Users Directory' })).toHaveAttribute('aria-current', 'page');
+
+    await user.click(within(nav).getByRole('link', { name: 'Knowledge Base' }));
+    expect(await screen.findByRole('heading', { level: 1, name: 'Knowledge Base' })).toBeInTheDocument();
+    expect(within(nav).getByRole('link', { name: 'Knowledge Base' })).toHaveAttribute('aria-current', 'page');
+
+    await user.click(within(nav).getByRole('link', { name: 'Build Jobs' }));
+    expect(await screen.findByRole('heading', { level: 1, name: 'Build Jobs' })).toBeInTheDocument();
+    expect(within(nav).getByRole('link', { name: 'Build Jobs' })).toHaveAttribute('aria-current', 'page');
+  });
+
+  it('lists users, enforces self-modification guard, filters by search, and updates role and status at /admin/users', async () => {
+    const user = userEvent.setup();
+    await renderAdmin({ route: '/admin/users' });
+
+    expect(await screen.findByRole('heading', { level: 1, name: 'Users Directory' })).toBeInTheDocument();
     const usersTable = await screen.findByRole('table', { name: 'Registered users' });
     expect(within(usersTable).getByText('dev@example.com')).toBeInTheDocument();
     expect(within(usersTable).getByText(/admin@example\.com/)).toBeInTheDocument();
@@ -77,15 +130,15 @@ describe('AdminPage', () => {
       expect(screen.getByRole('button', { name: 'Activate dev@example.com' })).toBeInTheDocument();
     });
     const devRow = screen.getByText('dev@example.com').closest('tr')!;
-    expect(within(devRow).getByText('[DISABLED]')).toBeInTheDocument();
+    expect(within(devRow).getByText('DISABLED')).toBeInTheDocument();
   });
 
-  it('displays mutation error via describeError when user update fails', async () => {
+  it('displays mutation error via describeError when user update fails on /admin/users', async () => {
     const user = userEvent.setup();
     const ctx = createTestApi();
     vi.spyOn(ctx.api.admin, 'setRole').mockRejectedValueOnce(new ApiError('PERMISSION_DENIED', 'Role change blocked.'));
 
-    await renderAdmin(ctx);
+    await renderAdmin({ ctx, route: '/admin/users' });
     const roleBtn = await screen.findByRole('button', { name: 'Change role for dev@example.com to ADMIN' });
     await user.click(roleBtn);
 
@@ -98,37 +151,13 @@ describe('AdminPage', () => {
     });
   });
 
-  it('supports keyboard navigation between tabs', async () => {
-    const user = userEvent.setup();
-    await renderAdmin();
-
-    const usersTab = await screen.findByRole('tab', { name: 'Users Management' });
-    const kbTab = screen.getByRole('tab', { name: 'KB Cards & Build Jobs' });
-    expect(usersTab).toHaveAttribute('aria-selected', 'true');
-    expect(usersTab).toHaveAttribute('tabindex', '0');
-    expect(kbTab).toHaveAttribute('tabindex', '-1');
-
-    usersTab.focus();
-    await user.keyboard('{ArrowRight}');
-    expect(kbTab).toHaveAttribute('aria-selected', 'true');
-    expect(kbTab).toHaveFocus();
-
-    await user.keyboard('{ArrowLeft}');
-    expect(usersTab).toHaveAttribute('aria-selected', 'true');
-    expect(usersTab).toHaveFocus();
-  });
-
-  it('filters KB cards, rejects a card, and starts a build job', async () => {
+  it('filters KB cards and rejects a card at /admin/kb, updating overview stats', async () => {
     const user = userEvent.setup();
     const ctx = createTestApi();
-    await renderAdmin(ctx);
+    await renderAdmin({ ctx, route: '/admin/kb' });
 
-    expect(await screen.findByText(/admin@example\.com/)).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Knowledge Base' })).toBeInTheDocument();
     const initialStats = await ctx.api.admin.getStats();
-
-    // Switch to KB Cards & Build Jobs tab
-    await user.click(screen.getByRole('tab', { name: 'KB Cards & Build Jobs' }));
-
     const cardsTable = await screen.findByRole('table', { name: 'Knowledge base cards' });
     expect(within(cardsTable).getByText('card_go_1')).toBeInTheDocument();
     expect(within(cardsTable).getByText('card_pg_1')).toBeInTheDocument();
@@ -151,14 +180,6 @@ describe('AdminPage', () => {
       expect(screen.getByRole('button', { name: 'Reject card card_go_1' })).toBeDisabled();
     });
 
-    // Stats updated after reject
-    const statsSection = screen.getByRole('region', { name: 'stats' });
-    await waitFor(() => {
-      expect(within(statsSection).getByText('active cards').closest('div')).toHaveTextContent(
-        String(initialStats.activeCards - 1),
-      );
-    });
-
     // Filter by status REJECTED shows card_go_1
     await user.selectOptions(screen.getByLabelText(/Filter by status/), 'REJECTED');
     await waitFor(() => {
@@ -166,8 +187,24 @@ describe('AdminPage', () => {
     });
     expect(screen.getByText('card_go_1')).toBeInTheDocument();
 
-    // Build jobs panel: existing seeded job
-    const jobsTable = screen.getByRole('table', { name: 'KB build jobs' });
+    // Navigate back to Overview and confirm invalidated stats reflect the rejected card
+    const nav = screen.getByRole('navigation', { name: 'Admin navigation' });
+    await user.click(within(nav).getByRole('link', { name: 'Overview' }));
+
+    const statsSection = await screen.findByRole('region', { name: 'System stats' });
+    await waitFor(() => {
+      expect(within(statsSection).getByText('Active Cards').closest('div')).toHaveTextContent(
+        String(initialStats.activeCards - 1),
+      );
+    });
+  });
+
+  it('lists build jobs, validates empty submit, and deduplicates skill IDs on /admin/jobs', async () => {
+    const user = userEvent.setup();
+    await renderAdmin({ route: '/admin/jobs' });
+
+    expect(await screen.findByRole('heading', { level: 1, name: 'Build Jobs' })).toBeInTheDocument();
+    const jobsTable = await screen.findByRole('table', { name: 'KB build jobs' });
     expect(within(jobsTable).getByText('job_seed_1')).toBeInTheDocument();
     expect(within(jobsTable).getByRole('progressbar', { name: 'Progress for job_seed_1' })).toHaveAttribute(
       'aria-valuenow',
@@ -175,16 +212,109 @@ describe('AdminPage', () => {
     );
 
     // Validation on empty submit
-    await user.click(screen.getByRole('button', { name: 'start build job' }));
+    await user.click(screen.getByRole('button', { name: 'Start build job' }));
     expect(screen.getByText('Enter at least one skill ID.')).toBeInTheDocument();
 
     // Start a new build job (duplicate skill IDs are deduplicated)
     await user.type(screen.getByLabelText(/Skill IDs/), 'go.concurrency, redis.caching, go.concurrency');
-    await user.click(screen.getByRole('button', { name: 'start build job' }));
+    await user.click(screen.getByRole('button', { name: 'Start build job' }));
 
     await waitFor(() => {
       expect(within(jobsTable).getByText('go.concurrency, redis.caching')).toBeInTheDocument();
     });
-    expect(within(jobsTable).getByText('[QUEUED]')).toBeInTheDocument();
+    expect(within(jobsTable).getByText('QUEUED')).toBeInTheDocument();
+  });
+
+  it('renders overview SVG charts, microservice health strip, and switches time range (7D / 30D)', async () => {
+    const user = userEvent.setup();
+    await renderAdmin({ route: '/admin' });
+
+    const rangeGroup = await screen.findByRole('group', { name: 'Analytics time range' });
+    const btn7d = within(rangeGroup).getByRole('button', { name: '7D' });
+    const btn30d = within(rangeGroup).getByRole('button', { name: '30D' });
+    expect(btn7d).toHaveAttribute('aria-pressed', 'true');
+    expect(btn30d).toHaveAttribute('aria-pressed', 'false');
+
+    // Initial 7D charts and 4-microservice health strip
+    expect(screen.getByRole('img', { name: 'Interview traffic and completion chart for 7D' })).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: /Session mode split donut chart for 7D/ })).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: 'Skill mastery and guardrail pass rates for 7D' })).toBeInTheDocument();
+
+    const healthStrip = screen.getByRole('region', { name: 'Microservice health' });
+    expect(within(healthStrip).getByText(/Identity/)).toBeInTheDocument();
+    expect(within(healthStrip).getByText(/Interview/)).toBeInTheDocument();
+    expect(within(healthStrip).getByText(/CV/)).toBeInTheDocument();
+    expect(within(healthStrip).getByText(/ParadeDB \+ Bedrock/)).toBeInTheDocument();
+
+    // Switch to 30D and verify charts update live
+    await user.click(btn30d);
+    expect(btn30d).toHaveAttribute('aria-pressed', 'true');
+    expect(btn7d).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.getByRole('img', { name: 'Interview traffic and completion chart for 30D' })).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: /Session mode split donut chart for 30D/ })).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: 'Skill mastery and guardrail pass rates for 30D' })).toBeInTheDocument();
+  });
+
+  it('renders AI Telemetry RAG funnel, latency chart, and filters guardrail audit events at /admin/telemetry', async () => {
+    const user = userEvent.setup();
+    await renderAdmin({ route: '/admin/telemetry' });
+
+    expect(await screen.findByRole('heading', { level: 1, name: 'AI Telemetry' })).toBeInTheDocument();
+    expect(screen.getByText('FE Preview')).toBeInTheDocument();
+
+    // Corrective RAG card funnel stages
+    const funnel = screen.getByRole('region', { name: 'Corrective RAG Card Funnel' });
+    expect(within(funnel).getByText('Drafted')).toBeInTheDocument();
+    expect(within(funnel).getByText('240')).toBeInTheDocument();
+    expect(within(funnel).getByText('Deduped')).toBeInTheDocument();
+    expect(within(funnel).getByText('L3 Verified')).toBeInTheDocument();
+    expect(within(funnel).getByText('Revised')).toBeInTheDocument();
+    expect(within(funnel).getByText('Published to Bank')).toBeInTheDocument();
+    expect(within(funnel).getByText('186')).toBeInTheDocument();
+
+    // Latency SVG chart
+    expect(screen.getByRole('img', { name: 'LLM and retrieval latency and compute share bar chart' })).toBeInTheDocument();
+
+    // Guardrail audit feed filtering
+    const feedList = screen.getByRole('list', { name: 'Guardrail event stream' });
+    expect(within(feedList).getAllByRole('listitem')).toHaveLength(6);
+
+    const filterGroup = screen.getByRole('group', { name: 'Filter guardrail events' });
+    await user.click(within(filterGroup).getByRole('button', { name: 'L3_CONTRADICTION' }));
+    expect(within(feedList).getAllByRole('listitem')).toHaveLength(2);
+    expect(within(feedList).queryByText('G1_OFF_TOPIC')).not.toBeInTheDocument();
+
+    // Pause / Resume toggle
+    const pauseBtn = screen.getByRole('button', { name: 'Pause Feed' });
+    await user.click(pauseBtn);
+    expect(screen.getByRole('button', { name: 'Resume Feed' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByText('PAUSED')).toBeInTheDocument();
+  });
+
+  it('renders live Beta curve, updates policy decision, and toggles guardrail flags at /admin/sandbox', async () => {
+    const user = userEvent.setup();
+    await renderAdmin({ route: '/admin/sandbox' });
+
+    expect(await screen.findByRole('heading', { level: 1, name: 'Policy Lab' })).toBeInTheDocument();
+    expect(screen.getByText('FE Preview')).toBeInTheDocument();
+
+    // Beta distribution SVG renders
+    expect(screen.getByRole('img', { name: /Beta posterior distribution curve/ })).toBeInTheDocument();
+
+    // Adjust sliders to drive ADVANCE decision
+    const alphaSlider = screen.getByLabelText('Mastery Prior α');
+    const scoreSlider = screen.getByLabelText('Current Turn Score');
+    fireEvent.change(alphaSlider, { target: { value: '8' } });
+    fireEvent.change(scoreSlider, { target: { value: '92' } });
+    expect(screen.getByText('ADVANCE')).toBeInTheDocument();
+
+    // Toggle a guardrail feature flag and reset defaults
+    const strictSwitch = screen.getByRole('switch', { name: 'Strict Citation Mode' });
+    expect(strictSwitch).toHaveAttribute('aria-checked', 'false');
+    await user.click(strictSwitch);
+    expect(strictSwitch).toHaveAttribute('aria-checked', 'true');
+
+    await user.click(screen.getByRole('button', { name: 'Reset defaults' }));
+    expect(strictSwitch).toHaveAttribute('aria-checked', 'false');
   });
 });

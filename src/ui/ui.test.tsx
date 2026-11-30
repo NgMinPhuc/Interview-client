@@ -41,7 +41,7 @@ describe('ErrorBox', () => {
     const onRetry = vi.fn();
     render(<ErrorBox message="Server unreachable. Check your connection and retry." onRetry={onRetry} />);
     expect(screen.getByRole('alert')).toHaveTextContent('Server unreachable');
-    await userEvent.click(screen.getByRole('button', { name: 'retry' }));
+    await userEvent.click(screen.getByRole('button', { name: /retry/i }));
     expect(onRetry).toHaveBeenCalledTimes(1);
   });
 });

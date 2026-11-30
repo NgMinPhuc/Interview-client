@@ -8,4 +8,4 @@ export function describedBy(id: string, error?: string, hint?: string): string |
 }
 
 export const CONTROL_CLASS =
-  'w-full border border-border bg-bg px-2 py-1 text-fg placeholder:text-muted aria-[invalid=true]:border-danger';
+  'w-full border-2 border-border bg-bg px-3.5 py-2.5 text-base text-fg placeholder:text-muted/70 transition-colors focus:border-accent focus:outline-none aria-[invalid=true]:border-danger';

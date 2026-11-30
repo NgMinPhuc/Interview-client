@@ -1,71 +1,72 @@
 @import "tailwindcss";
 
-/* Palette lives in CSS variables so the light "paper terminal" theme can swap them.
-   Contrast (fg/muted/accent on bg) is >= 4.5:1 in both themes. */
+/* Production Dark Pixel design tokens — restrained palette, crisp 2px borders, hard pixel shadows. */
 :root {
   color-scheme: dark;
-  --term-bg: #0b0d0c;
-  --term-surface: #121614;
-  --term-border: #34413a;
-  --term-fg: #d6e2da;
-  --term-muted: #8fa196;
-  --term-accent: #46e08a;
-  --term-on-accent: #04130a;
-  --term-warn: #f5b942;
-  --term-danger: #ff7b72;
-}
-
-@media (prefers-color-scheme: light) {
-  :root {
-    color-scheme: light;
-    --term-bg: #f4f1e8;
-    --term-surface: #ebe7da;
-    --term-border: #8f8a78;
-    --term-fg: #1d2a22;
-    --term-muted: #4f5d54;
-    --term-accent: #0b6b36;
-    --term-on-accent: #f4f1e8;
-    --term-warn: #7a4e00;
-    --term-danger: #a8231b;
-  }
+  --px-bg: #0e0f12;
+  --px-surface: #15171c;
+  --px-elevated: #1e2129;
+  --px-border: #2c303b;
+  --px-border-strong: #464c5e;
+  --px-fg: #f3f4f6;
+  --px-muted: #8b91a1;
+  --px-accent: #818cf8;
+  --px-on-accent: #0b0c10;
+  --px-green: #34d399;
+  --px-warn: #fbbf24;
+  --px-danger: #f87171;
+  --px-shadow: #050507;
 }
 
 @theme inline {
-  --color-bg: var(--term-bg);
-  --color-surface: var(--term-surface);
-  --color-border: var(--term-border);
-  --color-fg: var(--term-fg);
-  --color-muted: var(--term-muted);
-  --color-accent: var(--term-accent);
-  --color-on-accent: var(--term-on-accent);
-  --color-warn: var(--term-warn);
-  --color-danger: var(--term-danger);
-  --font-mono: ui-monospace, "JetBrains Mono", "Fira Code", Menlo, monospace;
+  --color-bg: var(--px-bg);
+  --color-surface: var(--px-surface);
+  --color-elevated: var(--px-elevated);
+  --color-border: var(--px-border);
+  --color-border-strong: var(--px-border-strong);
+  --color-fg: var(--px-fg);
+  --color-muted: var(--px-muted);
+  --color-accent: var(--px-accent);
+  --color-on-accent: var(--px-on-accent);
+  --color-green: var(--px-green);
+  --color-warn: var(--px-warn);
+  --color-danger: var(--px-danger);
+  --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-display: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-pixel: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
   --radius-*: initial;
 }
 
 @layer base {
   * {
     border-radius: 0;
-    border-color: var(--term-border);
+    border-color: var(--px-border);
   }
   html {
-    font-family: var(--font-mono);
+    font-size: 18px;
+  }
+  html,
+  body,
+  #root {
+    height: 100%;
+    font-family: var(--font-sans);
   }
   body {
     margin: 0;
-    background: var(--term-bg);
-    color: var(--term-fg);
-    font-family: var(--font-mono);
-    font-size: 0.9375rem;
-    line-height: 1.6;
+    background-color: var(--px-bg);
+    color: var(--px-fg);
+    font-family: var(--font-sans);
+    font-size: 1rem;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
   }
   ::selection {
-    background: var(--term-accent);
-    color: var(--term-on-accent);
+    background: var(--px-accent);
+    color: var(--px-on-accent);
   }
   :focus-visible {
-    outline: 2px solid var(--term-accent);
+    outline: 2px solid var(--px-accent);
     outline-offset: 2px;
   }
   button,
@@ -74,9 +75,49 @@
   textarea {
     font: inherit;
   }
+  ::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+  ::-webkit-scrollbar-track {
+    background: var(--px-bg);
+  }
+  ::-webkit-scrollbar-thumb {
+    background: var(--px-border);
+    border: 2px solid var(--px-bg);
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: var(--px-border-strong);
+  }
 }
 
-@keyframes term-blink {
+.px-grid-bg {
+  background-image: radial-gradient(rgba(255, 255, 255, 0.055) 1px, transparent 1px);
+  background-size: 20px 20px;
+}
+
+.px-card {
+  border: 2px solid var(--px-border);
+  background: var(--px-surface);
+  box-shadow: 4px 4px 0 0 var(--px-shadow);
+}
+
+.px-card-sm {
+  border: 2px solid var(--px-border);
+  background: var(--px-surface);
+  box-shadow: 2px 2px 0 0 var(--px-shadow);
+}
+
+.px-btn-press {
+  box-shadow: 3px 3px 0 0 var(--px-shadow);
+  transition: transform 80ms steps(2), box-shadow 80ms steps(2), background-color 120ms ease, border-color 120ms ease;
+}
+.px-btn-press:active:not(:disabled) {
+  transform: translate(2px, 2px);
+  box-shadow: 1px 1px 0 0 var(--px-shadow);
+}
+
+@keyframes px-blink {
   50% {
     opacity: 0;
   }
@@ -84,11 +125,11 @@
 
 .term-cursor {
   display: inline-block;
-  width: 0.6em;
-  height: 1.1em;
+  width: 0.55em;
+  height: 1em;
   vertical-align: text-bottom;
-  background: var(--term-accent);
-  animation: term-blink 1.06s steps(1) infinite;
+  background: var(--px-accent);
+  animation: px-blink 1s steps(1) infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {

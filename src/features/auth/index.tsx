@@ -1,8 +1,8 @@
-import { useState, type FormEvent } from 'react';
+import { useState, type FormEvent, type ReactNode } from 'react';
 import { Link, Navigate, useNavigate, useSearchParams } from 'react-router';
 import { describeError } from '../../api/errors';
 import { useAuth } from '../../auth';
-import { Button, ErrorBox, Prompt, TerminalWindow, TextField } from '../../ui';
+import { Button, ErrorBox, TextField } from '../../ui';
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const MIN_PASSWORD_LENGTH = 8;
@@ -54,6 +54,104 @@ function validateEmail(email: string): string | undefined {
   return undefined;
 }
 
+function PixelLogo() {
+  return (
+    <svg
+      width="16"
+      height="16"
+      viewBox="0 0 16 16"
+      fill="none"
+      aria-hidden="true"
+      shapeRendering="crispEdges"
+      className="shrink-0"
+    >
+      <rect x="0" y="0" width="16" height="16" fill="#1e2129" />
+      <rect x="0" y="0" width="16" height="2" fill="#464c5e" />
+      <rect x="0" y="14" width="16" height="2" fill="#464c5e" />
+      <rect x="0" y="0" width="2" height="16" fill="#464c5e" />
+      <rect x="14" y="0" width="2" height="16" fill="#464c5e" />
+      <rect x="3" y="4" width="2" height="8" fill="#f3f4f6" />
+      <rect x="5" y="6" width="2" height="2" fill="#818cf8" />
+      <rect x="7" y="8" width="2" height="2" fill="#818cf8" />
+      <rect x="9" y="6" width="2" height="2" fill="#818cf8" />
+      <rect x="11" y="4" width="2" height="8" fill="#f3f4f6" />
+    </svg>
+  );
+}
+
+interface AuthShellProps {
+  mode: 'login' | 'register';
+  heading: string;
+  subtitle: string;
+  rawNext: string | null;
+  children: ReactNode;
+}
+
+function AuthShell({ mode, heading, subtitle, rawNext, children }: AuthShellProps) {
+  const loginHref = buildAuthLink('/login', rawNext);
+  const registerHref = buildAuthLink('/register', rawNext);
+
+  return (
+    <main className="flex min-h-dvh items-center justify-center bg-bg px-grid-bg p-4 text-fg">
+      <div className="w-full max-w-md space-y-5">
+        <div className="flex items-center justify-center">
+          <Link to="/" className="inline-flex items-center gap-2.5 text-fg">
+            <PixelLogo />
+            <span className="font-pixel text-xs uppercase tracking-widest text-fg">MOCKTERM</span>
+          </Link>
+        </div>
+
+        <section aria-labelledby="auth-heading" className="px-card overflow-hidden">
+          <nav
+            aria-label="Authentication mode"
+            className="grid grid-cols-2 border-b-2 border-border bg-elevated"
+          >
+            <Link
+              to={loginHref}
+              aria-current={mode === 'login' ? 'page' : undefined}
+              className={`border-r border-border px-4 py-3 text-center font-pixel text-[11px] uppercase tracking-wider transition-colors ${
+                mode === 'login'
+                  ? 'bg-surface text-accent shadow-[inset_0_-2px_0_0_var(--px-accent)]'
+                  : 'text-muted hover:bg-surface/60 hover:text-fg'
+              }`}
+            >
+              Sign in
+            </Link>
+            <Link
+              to={registerHref}
+              aria-current={mode === 'register' ? 'page' : undefined}
+              className={`border-l border-border px-4 py-3 text-center font-pixel text-[11px] uppercase tracking-wider transition-colors ${
+                mode === 'register'
+                  ? 'bg-surface text-accent shadow-[inset_0_-2px_0_0_var(--px-accent)]'
+                  : 'text-muted hover:bg-surface/60 hover:text-fg'
+              }`}
+            >
+              Create account
+            </Link>
+          </nav>
+
+          <div className="space-y-5 p-6">
+            <div className="space-y-1">
+              <h1 id="auth-heading" className="m-0 font-display text-2xl font-bold tracking-tight text-fg">
+                {heading}
+              </h1>
+              <p className="m-0 text-xs text-muted">{subtitle}</p>
+            </div>
+
+            {children}
+          </div>
+        </section>
+
+        <p className="m-0 text-center text-xs text-muted">
+          <Link to="/" className="text-muted transition-colors hover:text-fg">
+            Back to home
+          </Link>
+        </p>
+      </div>
+    </main>
+  );
+}
+
 interface LoginErrors {
   email?: string;
   password?: string;
@@ -77,10 +175,15 @@ export function LoginPage() {
   }
 
   const isMockMode = import.meta.env.VITE_API_MODE !== 'grpc';
+  const allowQuickMockSubmit = import.meta.env.MODE !== 'test' && isMockMode;
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (submitting) return;
+    if (allowQuickMockSubmit && email.trim() === '' && password === '') {
+      await handleQuickEnter('dev@example.com', 'dev12345', safeNext);
+      return;
+    }
     const errors: LoginErrors = {
       email: validateEmail(email),
       password: password.length === 0 ? 'Enter your password.' : undefined,
@@ -103,69 +206,108 @@ export function LoginPage() {
     }
   }
 
+  async function handleQuickEnter(demoEmail = 'admin@example.com', demoPassword = 'admin123', target = '/app') {
+    if (submitting) return;
+    setFieldErrors({});
+    setApiError(null);
+    setSubmitting(true);
+    try {
+      await login(demoEmail, demoPassword);
+      navigate(target, { replace: true });
+    } catch (err) {
+      setApiError(describeError(err));
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
   return (
-    <main className="mx-auto max-w-md space-y-4 p-6">
-      <TerminalWindow title="login" as="h1">
-        <div className="space-y-4">
-          <Prompt>ssh mockterm --auth</Prompt>
+    <AuthShell
+      mode="login"
+      heading="Sign in to MockTerm"
+      subtitle="Enter your credentials to continue your practice sessions."
+      rawNext={rawNext}
+    >
+      {apiError ? <ErrorBox message={apiError} /> : null}
 
-          {apiError ? <ErrorBox message={apiError} /> : null}
+      <form noValidate onSubmit={handleSubmit} className="space-y-4">
+        <TextField
+          label="Email"
+          type="email"
+          autoComplete="email"
+          placeholder="you@company.com"
+          value={email}
+          error={fieldErrors.email}
+          onChange={(e) => {
+            setEmail(e.target.value);
+            if (fieldErrors.email) setFieldErrors((prev) => ({ ...prev, email: undefined }));
+          }}
+        />
 
-          <form noValidate onSubmit={handleSubmit} className="space-y-3">
-            <TextField
-              label="Email"
-              type="email"
-              autoComplete="email"
-              value={email}
-              error={fieldErrors.email}
-              onChange={(e) => {
-                setEmail(e.target.value);
-                if (fieldErrors.email) setFieldErrors((prev) => ({ ...prev, email: undefined }));
-              }}
-            />
+        <TextField
+          label="Password"
+          type="password"
+          autoComplete="current-password"
+          placeholder="Enter your password"
+          value={password}
+          error={fieldErrors.password}
+          onChange={(e) => {
+            setPassword(e.target.value);
+            if (fieldErrors.password) setFieldErrors((prev) => ({ ...prev, password: undefined }));
+          }}
+        />
 
-            <TextField
-              label="Password"
-              type="password"
-              autoComplete="current-password"
-              value={password}
-              error={fieldErrors.password}
-              onChange={(e) => {
-                setPassword(e.target.value);
-                if (fieldErrors.password) setFieldErrors((prev) => ({ ...prev, password: undefined }));
-              }}
-            />
-
-            <div className="flex items-center justify-between gap-3 pt-1">
-              <Button type="submit" loading={submitting}>
-                Sign in
-              </Button>
-              <Link to={buildAuthLink('/register', rawNext)} className="text-sm text-accent underline">
-                Create account
-              </Link>
-            </div>
-          </form>
-
-          {isMockMode ? (
-            <aside aria-label="Demo credentials" className="border-t border-border pt-3 text-xs text-muted">
-              <p className="m-0"># mock mode demo accounts:</p>
-              <p className="m-0">
-                candidate: <span className="text-fg">dev@example.com</span> / <span className="text-fg">dev12345</span>
-              </p>
-              <p className="m-0">
-                admin: <span className="text-fg">admin@example.com</span> / <span className="text-fg">admin123</span>
-              </p>
-            </aside>
-          ) : null}
+        <div className="pt-1">
+          <Button type="submit" loading={submitting} className="w-full">
+            Sign in
+          </Button>
         </div>
-      </TerminalWindow>
+      </form>
 
-      <p className="m-0 text-sm text-muted">
-        <Link to="/" className="text-accent underline">
-          cd ~
-        </Link>
-      </p>
-    </main>
+      {isMockMode ? (
+        <aside
+          aria-label="Demo access"
+          className="space-y-3 border-2 border-border bg-bg p-3.5 text-xs text-muted"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="font-pixel text-[10px] uppercase tracking-wider text-fg">Demo Access</span>
+            <span className="font-mono text-[10px] uppercase text-muted">Mock API</span>
+          </div>
+
+          <div className="grid gap-2 sm:grid-cols-2">
+            <Button
+              type="button"
+              variant="ghost"
+              disabled={submitting}
+              onClick={() => void handleQuickEnter('dev@example.com', 'dev12345', '/app')}
+              className="w-full"
+            >
+              Enter App (Mock)
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              disabled={submitting}
+              onClick={() => void handleQuickEnter('admin@example.com', 'admin123', '/admin')}
+              className="w-full"
+            >
+              Enter Admin
+            </Button>
+          </div>
+
+          <div className="space-y-1 border-t border-border pt-2.5 font-mono text-[11px]">
+            <p className="m-0">
+              Candidate: <span className="text-fg">dev@example.com</span> /{' '}
+              <span className="text-accent">dev12345</span>
+            </p>
+            <p className="m-0">
+              Admin: <span className="text-fg">admin@example.com</span> /{' '}
+              <span className="text-accent">admin123</span>
+            </p>
+          </div>
+        </aside>
+      ) : null}
+    </AuthShell>
   );
 }
 
@@ -223,68 +365,61 @@ export function RegisterPage() {
   }
 
   return (
-    <main className="mx-auto max-w-md space-y-4 p-6">
-      <TerminalWindow title="register" as="h1">
-        <div className="space-y-4">
-          <Prompt>useradd --candidate</Prompt>
+    <AuthShell
+      mode="register"
+      heading="Create your account"
+      subtitle="Start practicing technical interviews with structured feedback."
+      rawNext={rawNext}
+    >
+      {apiError ? <ErrorBox message={apiError} /> : null}
 
-          {apiError ? <ErrorBox message={apiError} /> : null}
+      <form noValidate onSubmit={handleSubmit} className="space-y-4">
+        <TextField
+          label="Full name"
+          type="text"
+          autoComplete="name"
+          placeholder="Ada Lovelace"
+          value={fullName}
+          error={fieldErrors.fullName}
+          onChange={(e) => {
+            setFullName(e.target.value);
+            if (fieldErrors.fullName) setFieldErrors((prev) => ({ ...prev, fullName: undefined }));
+          }}
+        />
 
-          <form noValidate onSubmit={handleSubmit} className="space-y-3">
-            <TextField
-              label="Full name"
-              type="text"
-              autoComplete="name"
-              value={fullName}
-              error={fieldErrors.fullName}
-              onChange={(e) => {
-                setFullName(e.target.value);
-                if (fieldErrors.fullName) setFieldErrors((prev) => ({ ...prev, fullName: undefined }));
-              }}
-            />
+        <TextField
+          label="Email"
+          type="email"
+          autoComplete="email"
+          placeholder="you@company.com"
+          value={email}
+          error={fieldErrors.email}
+          onChange={(e) => {
+            setEmail(e.target.value);
+            if (fieldErrors.email) setFieldErrors((prev) => ({ ...prev, email: undefined }));
+          }}
+        />
 
-            <TextField
-              label="Email"
-              type="email"
-              autoComplete="email"
-              value={email}
-              error={fieldErrors.email}
-              onChange={(e) => {
-                setEmail(e.target.value);
-                if (fieldErrors.email) setFieldErrors((prev) => ({ ...prev, email: undefined }));
-              }}
-            />
+        <TextField
+          label="Password"
+          type="password"
+          autoComplete="new-password"
+          placeholder="At least 8 characters"
+          hint="At least 8 characters."
+          value={password}
+          error={fieldErrors.password}
+          onChange={(e) => {
+            setPassword(e.target.value);
+            if (fieldErrors.password) setFieldErrors((prev) => ({ ...prev, password: undefined }));
+          }}
+        />
 
-            <TextField
-              label="Password"
-              type="password"
-              autoComplete="new-password"
-              hint="At least 8 characters."
-              value={password}
-              error={fieldErrors.password}
-              onChange={(e) => {
-                setPassword(e.target.value);
-                if (fieldErrors.password) setFieldErrors((prev) => ({ ...prev, password: undefined }));
-              }}
-            />
-
-            <div className="flex items-center justify-between gap-3 pt-1">
-              <Button type="submit" loading={submitting}>
-                Create account
-              </Button>
-              <Link to={buildAuthLink('/login', rawNext)} className="text-sm text-accent underline">
-                Sign in
-              </Link>
-            </div>
-          </form>
+        <div className="pt-1">
+          <Button type="submit" loading={submitting} className="w-full">
+            Create account
+          </Button>
         </div>
-      </TerminalWindow>
-
-      <p className="m-0 text-sm text-muted">
-        <Link to="/" className="text-accent underline">
-          cd ~
-        </Link>
-      </p>
-    </main>
+      </form>
+    </AuthShell>
   );
 }

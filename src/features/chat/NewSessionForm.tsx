@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState, type ChangeEvent, type FormEvent } 
 import { useApi } from '../../api/ApiProvider';
 import { describeError } from '../../api/errors';
 import type { Card, Session, SessionMode } from '../../api/types';
-import { Button, ErrorBox, Prompt, Select, TerminalWindow, TextArea, TextField } from '../../ui';
+import { Button, ErrorBox, Select, TextArea, TextField } from '../../ui';
 
 interface NewSessionFormProps {
   onStarted: (session: Session, firstCard: Card) => void;
@@ -27,10 +27,18 @@ function validateCvFile(file: File): string | null {
   return null;
 }
 
-const MODE_OPTIONS = [
-  { value: 'TOPIC', label: 'TOPIC — Focused skill topic' },
-  { value: 'JD', label: 'JD — Job description' },
-  { value: 'PERSONALIZED', label: 'PERSONALIZED — CV + Job description' },
+const MODES: { value: SessionMode; label: string; hint: string }[] = [
+  { value: 'TOPIC', label: 'TOPIC', hint: 'Focused skill drill' },
+  { value: 'JD', label: 'JD', hint: 'Job description' },
+  { value: 'PERSONALIZED', label: 'PERSONALIZED', hint: 'CV + Job description' },
+];
+
+const STARTER_TOPICS = [
+  'go concurrency',
+  'postgres indexing',
+  'kubernetes networking',
+  'react hooks & rendering',
+  'distributed systems',
 ];
 
 const MAX_TURNS_OPTIONS = [1, 2, 3, 5, 7, 10].map((n) => ({
@@ -144,79 +152,148 @@ export function NewSessionForm({ onStarted, onJdCreated, onCvUploaded }: NewSess
   };
 
   return (
-    <TerminalWindow title="new-session" as="h2">
-      <form onSubmit={handleSubmit} className="space-y-4">
-        <Prompt>configure interview parameters and launch</Prompt>
-
-        {error ? <ErrorBox message={error} /> : null}
-
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Select
-            label="mode"
-            value={mode}
-            onChange={(e) => setMode(e.target.value as SessionMode)}
-            options={MODE_OPTIONS}
-          />
-          <Select
-            label="max turns"
-            value={maxTurns}
-            onChange={(e) => setMaxTurns(e.target.value)}
-            options={MAX_TURNS_OPTIONS}
-          />
+    <section
+      aria-label="new-session"
+      className="mx-auto my-auto w-full max-w-2xl px-4 py-8"
+    >
+      <div className="px-card p-6 space-y-6">
+        <div className="space-y-1.5 border-b-2 border-border pb-4">
+          <p className="m-0 font-sans text-xs font-semibold uppercase tracking-wider text-accent">
+            Configure Session
+          </p>
+          <h1 className="m-0 font-sans text-2xl font-bold tracking-tight text-fg sm:text-3xl">
+            Start a Technical Interview
+          </h1>
+          <p className="m-0 font-sans text-sm text-muted">
+            Select a mode, define your target focus, and practice with streaming RAG-grounded feedback.
+          </p>
         </div>
 
-        {mode === 'TOPIC' ? (
-          <TextField
-            label="topic"
-            value={topic}
-            onChange={(e) => setTopic(e.target.value)}
-            placeholder="e.g. go concurrency, postgres indexing"
-            hint="Enter the technical topic you want to practice."
-          />
-        ) : (
-          <TextArea
-            label="job description"
-            value={jobDescription}
-            onChange={(e) => setJobDescription(e.target.value)}
-            rows={4}
-            placeholder="Paste the role requirements or job description..."
-          />
-        )}
+        {/* Mode selector cards */}
+        <div
+          role="group"
+          aria-label="Interview mode"
+          className="grid grid-cols-1 gap-3 sm:grid-cols-3"
+        >
+          {MODES.map((item) => {
+            const isSelected = mode === item.value;
+            return (
+              <button
+                key={item.value}
+                type="button"
+                aria-pressed={isSelected}
+                onClick={() => setMode(item.value)}
+                className={`cursor-pointer border-2 px-3.5 py-3 text-left transition-colors ${
+                  isSelected
+                    ? 'border-accent bg-elevated text-fg shadow-[3px_3px_0_0_#050507]'
+                    : 'border-border bg-bg text-muted hover:border-border-strong hover:text-fg'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span
+                    className={`font-sans text-xs font-semibold uppercase tracking-wider ${
+                      isSelected ? 'text-accent' : 'text-fg'
+                    }`}
+                  >
+                    {item.label}
+                  </span>
+                  {isSelected ? (
+                    <span aria-hidden="true" className="h-2 w-2 shrink-0 bg-accent" />
+                  ) : null}
+                </div>
+                <p className="m-0 mt-1 truncate font-sans text-xs text-muted">{item.hint}</p>
+              </button>
+            );
+          })}
+        </div>
 
-        {mode === 'PERSONALIZED' ? (
-          <div className="space-y-3 border border-border p-3">
-            <TextArea
-              label="cv text"
-              value={cvText}
-              onChange={(e) => {
-                setCvText(e.target.value);
-                if (cvFile) setCvFile(null);
-              }}
-              rows={4}
-              placeholder="Paste your CV text or upload a file below..."
-            />
-            <div className="flex flex-col gap-1">
-              <label htmlFor={fileInputId} className="text-sm text-muted">
-                cv file
-              </label>
-              <input
-                id={fileInputId}
-                type="file"
-                accept=".txt,.md,.text"
-                onChange={handleFileChange}
-                className="text-sm text-fg file:mr-3 file:cursor-pointer file:border file:border-border file:bg-bg file:px-2 file:py-1 file:text-xs file:font-bold file:text-fg hover:file:border-accent"
+        <form onSubmit={handleSubmit} className="space-y-5">
+          {error ? <ErrorBox message={error} /> : null}
+
+          {mode === 'TOPIC' ? (
+            <div className="space-y-3">
+              <TextField
+                label="topic"
+                value={topic}
+                onChange={(e) => setTopic(e.target.value)}
+                placeholder="e.g. go concurrency, postgres indexing"
+                hint="Enter a technical topic or pick a quick starter below."
               />
-              {cvFile ? <span className="text-xs text-muted">Selected: {cvFile.name}</span> : null}
+              <div className="flex flex-wrap gap-2" role="group" aria-label="Quick starters">
+                {STARTER_TOPICS.map((starter) => (
+                  <button
+                    key={starter}
+                    type="button"
+                    onClick={() => setTopic(starter)}
+                    className={`cursor-pointer border-2 px-2.5 py-1 font-mono text-xs transition-colors ${
+                      topic === starter
+                        ? 'border-accent bg-accent/15 text-accent'
+                        : 'border-border bg-bg text-muted hover:border-border-strong hover:text-fg'
+                    }`}
+                  >
+                    {starter}
+                  </button>
+                ))}
+              </div>
             </div>
-          </div>
-        ) : null}
+          ) : (
+            <TextArea
+              label="job description"
+              value={jobDescription}
+              onChange={(e) => setJobDescription(e.target.value)}
+              rows={4}
+              placeholder="Paste the role requirements or job description..."
+            />
+          )}
 
-        <div className="flex justify-end">
-          <Button type="submit" loading={submitting}>
-            Start interview
-          </Button>
-        </div>
-      </form>
-    </TerminalWindow>
+          {mode === 'PERSONALIZED' ? (
+            <div className="space-y-3 border-2 border-border bg-bg p-4">
+              <TextArea
+                label="cv text"
+                value={cvText}
+                onChange={(e) => {
+                  setCvText(e.target.value);
+                  if (cvFile) setCvFile(null);
+                }}
+                rows={3}
+                placeholder="Paste your CV text or upload a file below..."
+              />
+              <div className="flex flex-col gap-1.5">
+                <label
+                  htmlFor={fileInputId}
+                  className="font-sans text-xs font-semibold uppercase tracking-wider text-muted"
+                >
+                  cv file
+                </label>
+                <input
+                  id={fileInputId}
+                  type="file"
+                  accept=".txt,.md,.text"
+                  onChange={handleFileChange}
+                  className="font-sans text-xs text-fg file:mr-3 file:cursor-pointer file:border-2 file:border-border file:bg-elevated file:px-3 file:py-1.5 file:font-sans file:text-xs file:font-medium file:text-fg hover:file:border-border-strong"
+                />
+                {cvFile ? (
+                  <span className="font-mono text-xs text-muted">Selected: {cvFile.name}</span>
+                ) : null}
+              </div>
+            </div>
+          ) : null}
+
+          <div className="flex flex-wrap items-end justify-between gap-3 border-t-2 border-border pt-4">
+            <div className="w-44">
+              <Select
+                label="max turns"
+                value={maxTurns}
+                onChange={(e) => setMaxTurns(e.target.value)}
+                options={MAX_TURNS_OPTIONS}
+              />
+            </div>
+            <Button type="submit" loading={submitting} className="px-5 py-2.5">
+              Start interview
+            </Button>
+          </div>
+        </form>
+      </div>
+    </section>
   );
 }

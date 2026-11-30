@@ -90,6 +90,14 @@ describe('LoginPage', () => {
     await renderSignedIn(authRoutes, 'dev', { route: '/login?next=%2Fapp%2Fcv' });
     expect(await screen.findByTestId('location')).toHaveTextContent('/app/cv');
   });
+
+  it('allows one-click demo access in mock mode', async () => {
+    const user = userEvent.setup();
+    renderWithProviders(authRoutes, { route: '/login' });
+
+    await user.click(screen.getByRole('button', { name: 'Enter App (Mock)' }));
+    expect(await screen.findByTestId('location')).toHaveTextContent('/app');
+  });
 });
 
 describe('RegisterPage', () => {

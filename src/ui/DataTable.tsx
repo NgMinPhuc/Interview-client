@@ -15,16 +15,20 @@ interface DataTableProps<T> {
   emptyMessage?: string;
 }
 
-export function DataTable<T>({ caption, columns, rows, getRowKey, emptyMessage = 'no rows' }: DataTableProps<T>) {
+export function DataTable<T>({ caption, columns, rows, getRowKey, emptyMessage = 'No records found' }: DataTableProps<T>) {
   if (rows.length === 0) return <EmptyState title={emptyMessage} />;
   return (
-    <div className="overflow-x-auto">
-      <table className="w-full border-collapse text-left">
+    <div className="overflow-x-auto border-2 border-border bg-bg">
+      <table className="w-full border-collapse text-left text-base">
         <caption className="sr-only">{caption}</caption>
-        <thead>
+        <thead className="bg-elevated">
           <tr>
             {columns.map((c) => (
-              <th key={c.key} scope="col" className="border-b border-border px-2 py-1 font-bold text-accent">
+              <th
+                key={c.key}
+                scope="col"
+                className="border-b-2 border-border px-4 py-3 font-pixel text-xs uppercase tracking-wider text-muted"
+              >
                 {c.header}
               </th>
             ))}
@@ -32,9 +36,9 @@ export function DataTable<T>({ caption, columns, rows, getRowKey, emptyMessage =
         </thead>
         <tbody>
           {rows.map((row) => (
-            <tr key={getRowKey(row)} className="hover:bg-bg">
+            <tr key={getRowKey(row)} className="transition-colors hover:bg-surface">
               {columns.map((c) => (
-                <td key={c.key} className="border-b border-border px-2 py-1 align-top">
+                <td key={c.key} className="border-b border-border px-4 py-3 align-middle">
                   {c.render(row)}
                 </td>
               ))}
