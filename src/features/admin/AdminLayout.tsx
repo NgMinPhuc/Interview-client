@@ -28,6 +28,11 @@ const NAV_ITEMS: NavItem[] = [
     description: 'Filter interview question cards, review key points, and moderate entries.',
   },
   {
+    to: '/admin/documents',
+    label: 'Documents',
+    description: 'Ingest licensed Markdown documents into the knowledge base.',
+  },
+  {
     to: '/admin/jobs',
     label: 'Build Jobs',
     description: 'Launch knowledge base build pipelines and monitor job progress.',

@@ -12,6 +12,8 @@ export interface AuthContextValue {
   login: (email: string, password: string) => Promise<void>;
   register: (input: RegisterInput) => Promise<void>;
   logout: () => Promise<void>;
+  updateProfile: (displayName: string) => Promise<User>;
+  deleteAccount: (password: string, onDeleted?: () => void) => Promise<void>;
 }
 
 /**
@@ -135,7 +137,32 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, [api, tokenStore, clearSession]);
 
-  const value = useMemo(() => ({ user, status, login, register, logout }), [user, status, login, register, logout]);
+  const updateProfile = useCallback(
+    async (displayName: string) => {
+      const updated = await api.auth.updateProfile({ displayName });
+      setUser(updated);
+      return updated;
+    },
+    [api],
+  );
+
+  const deleteAccount = useCallback(
+    async (password: string, onDeleted?: () => void) => {
+      await api.auth.deleteAccount(password);
+      onDeleted?.();
+      // Let the caller's navigation leave <RequireAuth> before status flips to 'anonymous'.
+      await new Promise<void>((resolve) => {
+        setTimeout(resolve, 0);
+      });
+      clearSession();
+    },
+    [api, clearSession],
+  );
+
+  const value = useMemo(
+    () => ({ user, status, login, register, logout, updateProfile, deleteAccount }),
+    [user, status, login, register, logout, updateProfile, deleteAccount],
+  );
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
 

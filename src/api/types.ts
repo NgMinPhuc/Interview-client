@@ -119,6 +119,21 @@ export interface BuildJob {
   createdAt: string;
 }
 
+export interface DocumentInput {
+  title: string;
+  contentMarkdown: string;
+  sourceUrl?: string;
+  license: string;
+  attribution: string;
+  hintSkillIds?: string[];
+}
+
+export interface IngestDocumentsResult {
+  jobId: string;
+  status: BuildJob['status'];
+  documentsAccepted: number;
+}
+
 export interface AdminStats {
   users: number;
   sessions: number;

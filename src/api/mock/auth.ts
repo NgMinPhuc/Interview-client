@@ -67,5 +67,44 @@ export function createMockAuth(db: MockDb): AuthApi {
       await wait(runtime.latencyMs, opts?.signal);
       return toPublicUser(currentUser(db));
     },
+
+    async updateProfile(input, opts) {
+      await wait(runtime.latencyMs, opts?.signal);
+      const user = currentUser(db);
+      const displayName = input.displayName.trim();
+      if (!displayName) {
+        throw new ApiError('INVALID_ARGUMENT', 'Display name is required.');
+      }
+      user.fullName = displayName;
+      return toPublicUser(user);
+    },
+
+    async deleteAccount(password, opts) {
+      await wait(runtime.latencyMs, opts?.signal);
+      const user = currentUser(db);
+      const unavailable =
+        typeof runtime.simulateDeleteUnavailable === 'function'
+          ? runtime.simulateDeleteUnavailable()
+          : runtime.simulateDeleteUnavailable;
+      if (unavailable) {
+        throw new ApiError('UNAVAILABLE', 'Interview or CV data is still purging. Please retry.');
+      }
+      if (user.password !== password) {
+        throw new ApiError('UNAUTHENTICATED', 'Incorrect password.');
+      }
+      for (const [sessionId, session] of db.sessions.entries()) {
+        if (session.ownerId === user.id) {
+          db.sessions.delete(sessionId);
+          db.nextEvents.delete(sessionId);
+        }
+      }
+      db.cvText.delete(user.id);
+      for (const [token, uid] of db.refreshTokens.entries()) {
+        if (uid === user.id) db.refreshTokens.delete(token);
+      }
+      const idx = db.users.findIndex((u) => u.id === user.id);
+      if (idx !== -1) db.users.splice(idx, 1);
+      db.tokens.set(null);
+    },
   };
 }

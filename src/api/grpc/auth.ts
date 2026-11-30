@@ -74,5 +74,9 @@ export function createGrpcAuth(
         if (!token) throw new ApiError('UNAUTHENTICATED', 'Session expired. Sign in again.');
         return profile(subjectOf(token), token, opts?.signal);
       }),
+
+    updateProfile: () => Promise.reject(new ApiError('UNIMPLEMENTED', 'chưa nối BE')),
+
+    deleteAccount: () => Promise.reject(new ApiError('UNIMPLEMENTED', 'chưa nối BE')),
   };
 }

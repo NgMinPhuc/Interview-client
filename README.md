@@ -33,15 +33,16 @@ Nothing in `.env` is secret: everything `VITE_*` ships to the browser.
   - `/app` — Interview chat workspace: session history sidebar, `PERSONALIZED` / `TOPIC` / `JD` session setup, streaming turn feedback (`StreamTurn`) with collapsible RAG sources
   - `/app/cv` — CV advisor and resume analysis workspace
   - `/app/reports` — Skill reports and session evaluation summaries
-  - `/app/profile` — Candidate profile and preferences
-  - `/app/payment` — Billing & subscription plans (FE preview)
+  - `/app/profile` — Candidate profile, display name edit, and account deletion
+  - `/app/payment` — Billing & subscription plans (UI-only preview)
 - Admin console (requires `ADMIN` role, under `/admin/*`):
   - `/admin` — Overview dashboard and summary stats
   - `/admin/users` — User search and role/status management
   - `/admin/kb` — Filterable KB card bank with reject action
+  - `/admin/documents` — Ingest licensed Markdown documents into the knowledge base (mock-only)
   - `/admin/jobs` — Card build jobs and pipeline status
-  - `/admin/telemetry` — System telemetry and latency metrics (FE preview)
-  - `/admin/sandbox` — Prompt/model evaluation sandbox (FE preview)
+  - `/admin/telemetry` — System telemetry and latency metrics (UI-only preview)
+  - `/admin/sandbox` — Prompt/model evaluation sandbox (UI-only preview)
 
 ## Docker
 Multi-stage build (`node:22-alpine` → `nginx:1.27-alpine`) serving the SPA with gzip, immutable `/assets/` caching, security headers, and `/healthz`.

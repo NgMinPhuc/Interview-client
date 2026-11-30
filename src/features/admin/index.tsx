@@ -1,6 +1,7 @@
 import { Navigate, Route, Routes } from 'react-router';
 import { AdminLayout } from './AdminLayout';
 import { BuildJobsPanel } from './BuildJobsPanel';
+import { DocumentsPage } from './DocumentsPage';
 import { KbCardsPanel } from './KbCardsPanel';
 import { OverviewPage } from './OverviewPage';
 import { SandboxPage } from './SandboxPage';
@@ -15,6 +16,7 @@ export default function AdminPage() {
         <Route index element={<OverviewPage />} />
         <Route path="users" element={<UsersSection />} />
         <Route path="kb" element={<KbCardsPanel />} />
+        <Route path="documents" element={<DocumentsPage />} />
         <Route path="jobs" element={<BuildJobsPanel />} />
         <Route path="telemetry" element={<TelemetryPage />} />
         <Route path="sandbox" element={<SandboxPage />} />

@@ -5,6 +5,7 @@ export type ApiErrorCode =
   | 'INVALID_ARGUMENT'
   | 'ALREADY_EXISTS'
   | 'UNAVAILABLE'
+  | 'UNIMPLEMENTED'
   | 'INTERNAL';
 
 /** Typed error thrown by every Api port; the only error type UI code should handle. */

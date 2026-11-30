@@ -74,6 +74,39 @@ export function createMockAdmin(db: MockDb): AdminApi {
       db.jobs.push(job);
       return job;
     },
+    async ingestDocuments(docs, opts) {
+      await guarded(opts?.signal);
+      if (docs.length === 0) throw new ApiError('INVALID_ARGUMENT', 'Provide at least one document.');
+      const skillSet = new Set<string>();
+      for (const doc of docs) {
+        if (!doc.title.trim()) throw new ApiError('INVALID_ARGUMENT', 'Document title is required.');
+        if (!doc.contentMarkdown.trim()) {
+          throw new ApiError('INVALID_ARGUMENT', 'Document markdown content is required.');
+        }
+        if (!doc.license.trim()) throw new ApiError('INVALID_ARGUMENT', 'Document license is required.');
+        if (!doc.attribution.trim() && !doc.sourceUrl?.trim()) {
+          throw new ApiError('INVALID_ARGUMENT', 'Document source URL or attribution is required.');
+        }
+        for (const s of doc.hintSkillIds ?? []) {
+          const trimmed = s.trim();
+          if (trimmed) skillSet.add(trimmed);
+        }
+      }
+      const skillIds = skillSet.size > 0 ? Array.from(skillSet) : ['kb.ingest'];
+      const job = {
+        id: runtime.newId('job'),
+        skillIds,
+        status: 'QUEUED' as const,
+        progress: 0,
+        createdAt: runtime.now().toISOString(),
+      };
+      db.jobs.push(job);
+      return {
+        jobId: job.id,
+        status: job.status,
+        documentsAccepted: docs.length,
+      };
+    },
     async getStats(opts) {
       await guarded(opts?.signal);
       return {
