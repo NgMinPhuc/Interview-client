@@ -29,8 +29,41 @@ Nothing in `.env` is secret: everything `VITE_*` ships to the browser.
 ## Routes & Features
 - `/` — Terminal boot-log landing page and CTAs
 - `/login`, `/register` — Auth forms with inline validation and safe relative `?next=` redirects
-- `/app` — Interview chat workspace (requires auth): session history sidebar, `PERSONALIZED` / `TOPIC` / `JD` session setup, streaming turn feedback (`StreamTurn`) with collapsible RAG sources, skill report, and CV advisor panel
-- `/admin` — Admin dashboard (requires `ADMIN` role): summary stats, user search + role/status management, filterable KB card bank with reject action, and card build jobs
+- Candidate workspace (requires auth, under `/app/*`):
+  - `/app` — Interview chat workspace: session history sidebar, `PERSONALIZED` / `TOPIC` / `JD` session setup, streaming turn feedback (`StreamTurn`) with collapsible RAG sources
+  - `/app/cv` — CV advisor and resume analysis workspace
+  - `/app/reports` — Skill reports and session evaluation summaries
+  - `/app/profile` — Candidate profile and preferences
+  - `/app/payment` — Billing & subscription plans (FE preview)
+- Admin console (requires `ADMIN` role, under `/admin/*`):
+  - `/admin` — Overview dashboard and summary stats
+  - `/admin/users` — User search and role/status management
+  - `/admin/kb` — Filterable KB card bank with reject action
+  - `/admin/jobs` — Card build jobs and pipeline status
+  - `/admin/telemetry` — System telemetry and latency metrics (FE preview)
+  - `/admin/sandbox` — Prompt/model evaluation sandbox (FE preview)
+
+## Docker
+Multi-stage build (`node:22-alpine` → `nginx:1.27-alpine`) serving the SPA with gzip, immutable `/assets/` caching, security headers, and `/healthz`.
+
+Build with the default in-memory mock API:
+```sh
+docker build -t mockterm .
+```
+
+Build against a live Traefik gRPC-web gateway:
+```sh
+docker build \
+  --build-arg VITE_API_MODE=grpc \
+  --build-arg VITE_API_BASE_URL=https://api.example.com \
+  -t mockterm .
+```
+
+Run the container:
+```sh
+docker run --rm -p 8081:80 mockterm
+```
+Health check: `http://localhost:8081/healthz` returns `200 ok`.
 
 ## Scripts
 `dev`, `build` (`tsc -b && vite build`), `preview`, `lint`, `typecheck`, `test`,
@@ -55,4 +88,6 @@ src/test/         vitest setup, renderWithProviders / renderSignedIn
 ## Notes
 - Access token lives in memory; the refresh token is in `sessionStorage` until
   the gateway offers an HttpOnly cookie endpoint.
+- The CV service and `ai.AdminService` use interface-backed mock adapters until
+  their `.proto` contracts land.
 - Server-side checks are the real access control; guards only shape the UI.

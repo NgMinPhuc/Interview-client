@@ -42,9 +42,12 @@ function SuggestionDiffCard({ suggestion }: { suggestion: CvSuggestion }) {
   const [copied, setCopied] = useState(false);
   const [sourcesOpen, setSourcesOpen] = useState(false);
   const copyTimerRef = useRef<number | null>(null);
+  const mountedRef = useRef(true);
 
   useEffect(() => {
+    mountedRef.current = true;
     return () => {
+      mountedRef.current = false;
       if (copyTimerRef.current !== null) {
         window.clearTimeout(copyTimerRef.current);
       }
@@ -52,8 +55,10 @@ function SuggestionDiffCard({ suggestion }: { suggestion: CvSuggestion }) {
   }, []);
 
   const handleCopy = async () => {
+    if (!navigator.clipboard?.writeText) return;
     try {
-      await navigator.clipboard?.writeText(suggestion.rewritten);
+      await navigator.clipboard.writeText(suggestion.rewritten);
+      if (!mountedRef.current) return;
       setCopied(true);
       if (copyTimerRef.current !== null) {
         window.clearTimeout(copyTimerRef.current);
@@ -172,6 +177,7 @@ export function CvStudioPage() {
 
   const suggestAbortRef = useRef<AbortController | null>(null);
   const uploadAbortRef = useRef<AbortController | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const fileReadSeqRef = useRef(0);
 
   useEffect(() => {
@@ -227,6 +233,9 @@ export function CvStudioPage() {
         queryClient.setQueryData(profileQueryKey, updated);
         setCvText('');
         setCvFile(null);
+        if (fileInputRef.current) {
+          fileInputRef.current.value = '';
+        }
       }
     } catch (err) {
       if (!controller.signal.aborted) {
@@ -328,6 +337,7 @@ export function CvStudioPage() {
                     CV file (.txt, .md)
                   </label>
                   <input
+                    ref={fileInputRef}
                     id={fileInputId}
                     type="file"
                     accept=".txt,.md,.text"

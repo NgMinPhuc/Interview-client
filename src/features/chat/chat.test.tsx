@@ -258,4 +258,34 @@ describe('ChatPage', () => {
     expect(screen.getByText('Visa •••• 4242')).toBeInTheDocument();
     expect(screen.getByText('INV-2026-004')).toBeInTheDocument();
   });
+
+  it('does not show Copied in CV Studio when clipboard API is unavailable or rejects', async () => {
+    const user = userEvent.setup();
+    await renderApp('dev', '/app/cv');
+
+    await user.type(await screen.findByLabelText(/upload cv/i), 'Built Go and React services.');
+    await user.click(screen.getByRole('button', { name: 'Save CV' }));
+    expect(await screen.findByText('go.concurrency')).toBeInTheDocument();
+
+    const diffBoard = screen.getByRole('region', { name: 'Side-by-side diff review board' });
+    await user.click(within(diffBoard).getByRole('button', { name: 'Suggest improvements' }));
+    expect(await within(diffBoard).findByText('Experience > Payments API')).toBeInTheDocument();
+
+    const originalClipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: undefined,
+    });
+    try {
+      const copyButtons = within(diffBoard).getAllByRole('button', { name: 'Copy rewrite' });
+      await user.click(copyButtons[0]!);
+      expect(within(diffBoard).queryByRole('button', { name: 'Copied' })).not.toBeInTheDocument();
+    } finally {
+      if (originalClipboard) {
+        Object.defineProperty(navigator, 'clipboard', originalClipboard);
+      } else {
+        Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined });
+      }
+    }
+  });
 });
