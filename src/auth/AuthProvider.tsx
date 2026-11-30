@@ -1,3 +1,4 @@
+import { useQueryClient } from '@tanstack/react-query';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useApi, useTokenStore } from '../api/ApiProvider';
 import type { RegisterInput } from '../api/ports';
@@ -47,6 +48,7 @@ function writeRefreshToken(token: string | null): void {
 export function AuthProvider({ children }: { children: ReactNode }) {
   const api = useApi();
   const tokenStore = useTokenStore();
+  const queryClient = useQueryClient();
   const [user, setUser] = useState<User | null>(null);
   const [status, setStatus] = useState<AuthStatus>('loading');
   const [expiresAt, setExpiresAt] = useState<number | null>(null);
@@ -64,9 +66,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const clearSession = useCallback(() => {
     applyTokens(null);
+    queryClient.clear();
     setUser(null);
     setStatus('anonymous');
-  }, [applyTokens]);
+  }, [applyTokens, queryClient]);
 
   useEffect(() => {
     let cancelled = false;

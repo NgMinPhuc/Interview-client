@@ -1,8 +1,9 @@
-import { screen } from '@testing-library/react';
+import { screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { Route, Routes, useLocation } from 'react-router';
 import { describe, expect, it } from 'vitest';
 import { renderSignedIn, renderWithProviders } from '../test/utils';
-import { RequireAuth, RequireRole } from './index';
+import { RequireAuth, RequireRole, useAuth } from './index';
 
 function Where() {
   const { pathname, search } = useLocation();
@@ -46,5 +47,36 @@ describe('route guards', () => {
   it('redirects anonymous users away from admin routes too', async () => {
     renderWithProviders(tree, { route: '/admin' });
     expect(await screen.findByText('at /login?next=%2Fadmin')).toBeInTheDocument();
+  });
+
+  it('clears cached React Query data on logout to prevent cross-user leakage', async () => {
+    const user = userEvent.setup();
+    function LogoutButton() {
+      const { logout } = useAuth();
+      return (
+        <button type="button" onClick={() => void logout()}>
+          Sign out now
+        </button>
+      );
+    }
+
+    const { queryClient } = await renderSignedIn(
+      <Routes>
+        <Route path="/login" element={<Where />} />
+        <Route element={<RequireAuth />}>
+          <Route path="/app" element={<LogoutButton />} />
+        </Route>
+      </Routes>,
+      'admin',
+      { route: '/app' },
+    );
+
+    queryClient.setQueryData(['admin', 'stats'], { users: 42 });
+    expect(queryClient.getQueryData(['admin', 'stats'])).toEqual({ users: 42 });
+
+    await user.click(await screen.findByRole('button', { name: 'Sign out now' }));
+    await waitFor(() => {
+      expect(queryClient.getQueryData(['admin', 'stats'])).toBeUndefined();
+    });
   });
 });
