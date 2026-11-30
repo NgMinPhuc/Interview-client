@@ -144,3 +144,90 @@ describe('mock interview', () => {
     expect(seen).toHaveLength(1);
   });
 });
+
+describe('mock profile & account deletion', () => {
+  it('updates displayName in the mock db', async () => {
+    const { api, tokens } = setup();
+    await signIn(api, tokens, 'dev@example.com', 'dev12345');
+    const updated = await api.auth.updateProfile({ displayName: 'New Name' });
+    expect(updated.fullName).toBe('New Name');
+    const me = await api.auth.getMe();
+    expect(me.fullName).toBe('New Name');
+  });
+
+  it('rejects empty displayName with INVALID_ARGUMENT', async () => {
+    const { api, tokens } = setup();
+    await signIn(api, tokens, 'dev@example.com', 'dev12345');
+    await expect(api.auth.updateProfile({ displayName: '   ' })).rejects.toMatchObject({
+      code: 'INVALID_ARGUMENT',
+    });
+  });
+
+  it('rejects deleteAccount with wrong password and keeps the user', async () => {
+    const { api, tokens } = setup();
+    await signIn(api, tokens, 'dev@example.com', 'dev12345');
+    await expect(api.auth.deleteAccount('wrong-pass')).rejects.toMatchObject({ code: 'UNAUTHENTICATED' });
+    await expect(api.auth.getMe()).resolves.toMatchObject({ email: 'dev@example.com' });
+  });
+
+  it('throws UNAVAILABLE when simulateDeleteUnavailable is true', async () => {
+    const tokens = createTokenStore();
+    let unavailable = true;
+    const api = createMockApi({
+      tokens,
+      runtime: { latencyMs: 0, now: () => FIXED_NOW, simulateDeleteUnavailable: () => unavailable },
+    });
+    await signIn(api, tokens, 'dev@example.com', 'dev12345');
+    await expect(api.auth.deleteAccount('dev12345')).rejects.toMatchObject({ code: 'UNAVAILABLE' });
+    unavailable = false;
+    await api.auth.deleteAccount('dev12345');
+    expect(tokens.get()).toBeNull();
+    await expect(api.auth.login('dev@example.com', 'dev12345')).rejects.toMatchObject({ code: 'UNAUTHENTICATED' });
+  });
+});
+
+describe('mock admin ingestDocuments', () => {
+  it('accepts valid documents and creates a queued build job', async () => {
+    const { api, tokens } = setup();
+    await signIn(api, tokens, 'admin@example.com', 'admin123');
+    const res = await api.admin.ingestDocuments([
+      {
+        title: 'Go Context',
+        contentMarkdown: '# Context\nDetails',
+        sourceUrl: 'https://go.dev/blog/context',
+        license: 'BSD-3-Clause',
+        attribution: 'The Go Authors',
+        hintSkillIds: ['go.concurrency'],
+      },
+    ]);
+    expect(res).toMatchObject({ status: 'QUEUED', documentsAccepted: 1 });
+    const jobs = await api.admin.listBuildJobs();
+    expect(jobs[0]).toMatchObject({ id: res.jobId, skillIds: ['go.concurrency'], status: 'QUEUED' });
+  });
+
+  it('rejects documents missing license or source/attribution', async () => {
+    const { api, tokens } = setup();
+    await signIn(api, tokens, 'admin@example.com', 'admin123');
+    await expect(
+      api.admin.ingestDocuments([
+        {
+          title: 'No License',
+          contentMarkdown: '# Doc',
+          license: '',
+          attribution: 'Author',
+        },
+      ]),
+    ).rejects.toMatchObject({ code: 'INVALID_ARGUMENT' });
+    await expect(
+      api.admin.ingestDocuments([
+        {
+          title: 'No Source',
+          contentMarkdown: '# Doc',
+          license: 'MIT',
+          attribution: '',
+          sourceUrl: '',
+        },
+      ]),
+    ).rejects.toMatchObject({ code: 'INVALID_ARGUMENT' });
+  });
+});

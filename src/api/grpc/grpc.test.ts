@@ -1,7 +1,11 @@
 import { Code, ConnectError } from '@connectrpc/connect';
+import { createConnectTransport } from '@connectrpc/connect-web';
 import { describe, expect, it } from 'vitest';
 import { readApiEnv } from '../index';
+import type { AdminApi } from '../ports';
 import { createTokenStore } from '../tokenStore';
+import { createGrpcAdmin } from './admin';
+import { createGrpcAuth } from './auth';
 import { toApiError } from './errors';
 import { authInterceptor } from './transport';
 
@@ -48,5 +52,31 @@ describe('readApiEnv', () => {
   });
   it('rejects unknown modes', () => {
     expect(() => readApiEnv({ VITE_API_MODE: 'soap' })).toThrow(/VITE_API_MODE/);
+  });
+});
+
+describe('unimplemented grpc methods', () => {
+  it('throws UNIMPLEMENTED with "chưa nối BE" for updateProfile, deleteAccount, and ingestDocuments', async () => {
+    const transport = createConnectTransport({ baseUrl: 'http://localhost:8080' });
+    const tokens = createTokenStore();
+    const auth = createGrpcAuth(transport, tokens);
+    const admin = createGrpcAdmin(transport, {} as AdminApi);
+
+    await expect(auth.updateProfile({ displayName: 'Test' })).rejects.toMatchObject({
+      code: 'UNIMPLEMENTED',
+      message: 'chưa nối BE',
+    });
+    await expect(auth.deleteAccount('secret')).rejects.toMatchObject({
+      code: 'UNIMPLEMENTED',
+      message: 'chưa nối BE',
+    });
+    await expect(
+      admin.ingestDocuments([
+        { title: 'Doc', contentMarkdown: '# hi', license: 'MIT', attribution: 'Author' },
+      ]),
+    ).rejects.toMatchObject({
+      code: 'UNIMPLEMENTED',
+      message: 'chưa nối BE',
+    });
   });
 });

@@ -6,6 +6,8 @@ import type {
   CreateSessionInput,
   CvProfile,
   CvSuggestion,
+  DocumentInput,
+  IngestDocumentsResult,
   KbCard,
   Page,
   Report,
@@ -35,6 +37,8 @@ export interface AuthApi {
   logout(tokens: { accessToken: string; refreshToken: string }, opts?: CallOptions): Promise<void>;
   /** Uses the access token supplied to the api via the token getter. */
   getMe(opts?: CallOptions): Promise<User>;
+  updateProfile(input: { displayName: string }, opts?: CallOptions): Promise<User>;
+  deleteAccount(password: string, opts?: CallOptions): Promise<void>;
 }
 
 export interface InterviewApi {
@@ -77,6 +81,7 @@ export interface AdminApi {
   rejectCard(cardId: string, opts?: CallOptions): Promise<KbCard>;
   listBuildJobs(opts?: CallOptions): Promise<BuildJob[]>;
   startBuildJob(skillIds: string[], opts?: CallOptions): Promise<BuildJob>;
+  ingestDocuments(docs: DocumentInput[], opts?: CallOptions): Promise<IngestDocumentsResult>;
   getStats(opts?: CallOptions): Promise<AdminStats>;
 }
 

@@ -11,6 +11,7 @@ const CODE_MAP: Partial<Record<Code, ApiErrorCode>> = {
   [Code.Unavailable]: 'UNAVAILABLE',
   [Code.DeadlineExceeded]: 'UNAVAILABLE',
   [Code.Canceled]: 'UNAVAILABLE',
+  [Code.Unimplemented]: 'UNIMPLEMENTED',
 };
 
 const FALLBACK_MESSAGES: Record<ApiErrorCode, string> = {
@@ -20,6 +21,7 @@ const FALLBACK_MESSAGES: Record<ApiErrorCode, string> = {
   INVALID_ARGUMENT: 'The request was rejected. Check your input.',
   ALREADY_EXISTS: 'That already exists.',
   UNAVAILABLE: 'Server unreachable. Check your connection and retry.',
+  UNIMPLEMENTED: 'chưa nối BE',
   INTERNAL: 'Server error. Try again in a moment.',
 };
 

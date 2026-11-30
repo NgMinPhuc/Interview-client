@@ -58,6 +58,7 @@ export function createGrpcAdmin(transport: Transport, kb: AdminApi): AdminApi {
     rejectCard: (cardId, opts) => kb.rejectCard(cardId, opts),
     listBuildJobs: (opts) => kb.listBuildJobs(opts),
     startBuildJob: (skillIds, opts) => kb.startBuildJob(skillIds, opts),
+    ingestDocuments: () => Promise.reject(new ApiError('UNIMPLEMENTED', 'chưa nối BE')),
     getStats: (opts) => kb.getStats(opts),
   };
 }

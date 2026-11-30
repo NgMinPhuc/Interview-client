@@ -5,6 +5,8 @@ export interface MockRuntime {
   latencyMs: number;
   now: () => Date;
   newId: (prefix: string) => string;
+  /** When true (or returns true), mock deleteAccount fails with UNAVAILABLE to exercise retry UI. */
+  simulateDeleteUnavailable?: boolean | (() => boolean);
 }
 
 export const DEFAULT_MOCK_LATENCY_MS = 300;
