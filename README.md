@@ -26,6 +26,12 @@ Mock logins: `dev@example.com` / `dev12345` (candidate), `admin@example.com` / `
 
 Nothing in `.env` is secret: everything `VITE_*` ships to the browser.
 
+## Routes & Features
+- `/` — Terminal boot-log landing page and CTAs
+- `/login`, `/register` — Auth forms with inline validation and safe relative `?next=` redirects
+- `/app` — Interview chat workspace (requires auth): session history sidebar, `PERSONALIZED` / `TOPIC` / `JD` session setup, streaming turn feedback (`StreamTurn`) with collapsible RAG sources, skill report, and CV advisor panel
+- `/admin` — Admin dashboard (requires `ADMIN` role): summary stats, user search + role/status management, filterable KB card bank with reject action, and card build jobs
+
 ## Scripts
 `dev`, `build` (`tsc -b && vite build`), `preview`, `lint`, `typecheck`, `test`,
 `gen` (`buf generate` from `proto/` into `src/gen/`, committed).
