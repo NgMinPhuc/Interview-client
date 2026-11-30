@@ -1,0 +1,45 @@
+syntax = "proto3";
+
+package com.nmin.identity;
+
+import "identity/common.proto";
+
+option java_package = "com.nmin.identity.grpc";
+option java_outer_classname = "IdentityServiceProto";
+option java_multiple_files = true;
+
+// Internal service — called only by the API Gateway on token cache-miss.
+// Do not expose to external clients.
+service IdentityService {
+  rpc ValidateToken (ValidateTokenRequest) returns (ValidateTokenResponse);
+  rpc GetUserInfo   (GetUserInfoRequest)   returns (GetUserInfoResponse);
+}
+
+message ValidateTokenRequest {
+  string token = 1;
+}
+
+message ValidateTokenResponse {
+  bool            valid         = 1;
+  string          user_id       = 2;
+  string          email         = 3;
+  string          username      = 4;
+  repeated string roles         = 5;
+  repeated string permissions   = 6;
+  int64           expires_at    = 7;
+  string          error_message = 8;
+}
+
+message GetUserInfoRequest {
+  string user_id = 1;
+}
+
+message GetUserInfoResponse {
+  string          user_id     = 1;
+  string          email       = 2;
+  string          username    = 3;
+  string          full_name   = 4;
+  UserStatus      status      = 5;
+  repeated string roles       = 6;
+  repeated string permissions = 7;
+}

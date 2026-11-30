@@ -1,0 +1,41 @@
+syntax = "proto3";
+
+package com.nmin.identity;
+
+option java_package = "com.nmin.identity.grpc";
+option java_outer_classname = "CommonProto";
+option java_multiple_files = true;
+
+enum UserStatus {
+  USER_STATUS_UNSPECIFIED = 0;
+  USER_STATUS_ACTIVE      = 1;
+  USER_STATUS_INACTIVE    = 2;
+  USER_STATUS_BANNED      = 3;
+}
+
+enum AuthProvider {
+  AUTH_PROVIDER_UNSPECIFIED = 0;
+  AUTH_PROVIDER_LOCAL       = 1;
+  AUTH_PROVIDER_GOOGLE      = 2;
+  AUTH_PROVIDER_GITHUB      = 3;
+}
+
+message RoleInfo {
+  string role_id   = 1;
+  string name      = 2;
+  bool   is_system = 3;
+}
+
+message PermissionInfo {
+  string permission_id = 1;
+  string name          = 2;
+  string resource      = 3;
+  string action        = 4;
+}
+
+message PageInfo {
+  int32 page           = 1;
+  int32 size           = 2;
+  int64 total_elements = 3;
+  int32 total_pages    = 4;
+}

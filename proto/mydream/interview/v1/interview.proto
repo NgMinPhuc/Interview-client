@@ -1,0 +1,160 @@
+syntax = "proto3";
+
+// Hợp đồng gRPC cho trình duyệt (gRPC-web qua Traefik). Xem
+// docs/interview-service/architecture/API.md và ADR-0011.
+package mydream.interview.v1;
+
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/NgMinPhuc/Interview-service/gen/mydream/interview/v1;interviewv1";
+
+service InterviewService {
+  rpc CreateSession(CreateSessionRequest) returns (CreateSessionResponse);
+  // Server-streaming: gửi trạng thái hiện tại, rồi mỗi khi đổi; heartbeat định kỳ.
+  rpc WatchSession(WatchSessionRequest) returns (stream SessionEvent);
+  rpc StartSession(StartSessionRequest) returns (StartSessionResponse);
+  rpc SubmitAnswer(SubmitAnswerRequest) returns (SubmitAnswerResponse);
+  // Server-streaming: feedback -> next. Mở lại được khi stream rớt.
+  rpc StreamTurn(StreamTurnRequest) returns (stream TurnEvent);
+  rpc EndSession(EndSessionRequest) returns (EndSessionResponse);
+  rpc GetSession(GetSessionRequest) returns (GetSessionResponse);
+  rpc ListSessions(ListSessionsRequest) returns (ListSessionsResponse);
+  rpc GetReport(GetReportRequest) returns (GetReportResponse);
+}
+
+enum SessionMode {
+  SESSION_MODE_UNSPECIFIED = 0;
+  SESSION_MODE_PERSONALIZED = 1;
+  SESSION_MODE_TOPIC = 2;
+  SESSION_MODE_JD = 3;
+}
+
+enum SessionStatus {
+  SESSION_STATUS_UNSPECIFIED = 0;
+  SESSION_STATUS_PREPARING = 1;
+  SESSION_STATUS_READY = 2;
+  SESSION_STATUS_IN_PROGRESS = 3;
+  SESSION_STATUS_EVALUATING = 4;
+  SESSION_STATUS_REPORTING = 5;
+  SESSION_STATUS_COMPLETED = 6;
+}
+
+enum TurnStatus {
+  TURN_STATUS_UNSPECIFIED = 0;
+  TURN_STATUS_ASKED = 1;       // câu hỏi đã gửi, chưa có câu trả lời
+  TURN_STATUS_EVALUATING = 2;
+  TURN_STATUS_DONE = 3;
+  TURN_STATUS_RETRY = 4;       // AI lỗi tạm thời; mở lại StreamTurn
+}
+
+message Progress {
+  int32 turns_asked = 1;
+  int32 max_turns = 2;
+}
+
+message Session {
+  string id = 1;
+  SessionMode mode = 2;
+  SessionStatus status = 3;
+  int32 max_turns = 4;
+  uint64 state_version = 5;      // dùng cho SubmitAnswer
+  Progress progress = 6;
+  string failure_code = 7;       // khác rỗng khi PREPARING thất bại (vd AI_TIMEOUT)
+  google.protobuf.Timestamp created_at = 8;
+  google.protobuf.Timestamp ended_at = 9;
+}
+
+message Card {
+  string card_id = 1;
+  string skill_id = 2;
+  int32 difficulty = 3;
+  string question = 4;
+}
+
+message Turn {
+  int32 turn_no = 1;
+  Card card = 2;
+  string answer = 3;
+  string feedback = 4;
+  TurnStatus status = 5;
+  uint64 state_version = 6;
+}
+
+message CreateSessionRequest {
+  SessionMode mode = 1;
+  string job_description = 2;    // bắt buộc với JD và PERSONALIZED
+  string topic = 3;              // bắt buộc với TOPIC
+  string cv_text = 4;            // tùy chọn (PERSONALIZED); không lưu
+  int32 max_turns = 5;           // 0 = mặc định của server
+}
+message CreateSessionResponse { Session session = 1; }
+
+message WatchSessionRequest { string session_id = 1; }
+message Heartbeat {}
+message SessionEvent {
+  oneof payload {
+    Session session = 1;
+    Heartbeat heartbeat = 2;
+  }
+}
+
+message StartSessionRequest { string session_id = 1; }
+message StartSessionResponse {
+  Session session = 1;
+  Card first_card = 2;
+}
+
+message SubmitAnswerRequest {
+  string session_id = 1;
+  string answer = 2;
+  uint64 state_version = 3;
+}
+message SubmitAnswerResponse {
+  int32 turn_no = 1;
+  SessionStatus status = 2;
+}
+
+message StreamTurnRequest {
+  string session_id = 1;
+  int32 turn_no = 2;
+}
+message NextStep {
+  string action = 1;             // advance | probe | diagnose | switch | stop
+  string reason = 2;
+  Card card = 3;                 // trống khi action = stop
+  uint64 state_version = 4;      // version để gửi kèm câu trả lời kế tiếp
+}
+message TurnEvent {
+  oneof payload {
+    string feedback_delta = 1;
+    NextStep next = 2;
+    Heartbeat heartbeat = 3;
+  }
+}
+
+message EndSessionRequest { string session_id = 1; }
+message EndSessionResponse { Session session = 1; }
+
+message GetSessionRequest { string session_id = 1; }
+message GetSessionResponse {
+  Session session = 1;
+  repeated Turn turns = 2;
+  Card current_card = 3;         // thẻ đang chờ trả lời (nếu có)
+}
+
+message ListSessionsRequest {
+  int32 page_size = 1;           // mặc định 20, tối đa 100
+  string cursor = 2;             // opaque, từ next_cursor
+}
+message ListSessionsResponse {
+  repeated Session sessions = 1;
+  string next_cursor = 2;
+}
+
+message GetReportRequest { string session_id = 1; }
+message Report {
+  string session_id = 1;
+  string payload_json = 2;       // báo cáo do AI sinh (JSON)
+  google.protobuf.Timestamp created_at = 3;
+}
+message GetReportResponse { Report report = 1; }
