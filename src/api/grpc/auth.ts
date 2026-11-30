@@ -1,82 +1,59 @@
 import { createClient, type Client, type Transport } from '@connectrpc/connect';
-import { AuthService } from '../../gen/identity/auth_service_pb';
-import { UserService } from '../../gen/identity/user_service_pb';
+import { IdentityService } from '../../gen/identity/identity_pb';
 import { ApiError } from '../errors';
 import type { AuthApi } from '../ports';
-import type { TokenStore } from '../tokenStore';
-import type { AuthTokens } from '../types';
 import { call } from './errors';
-import { userFromProfile } from './mappers';
+import { toTokens, toUser } from './mappers';
 
-const MS_PER_SECOND = 1000;
+const EMPTY_RESPONSE = 'Server returned an empty response.';
 
-/** Read the `sub` claim. Not a validity check: the server validates every token. */
-export function subjectOf(accessToken: string): string {
-  try {
-    const payload = accessToken.split('.')[1] ?? '';
-    const json = atob(payload.replace(/-/g, '+').replace(/_/g, '/'));
-    const sub: unknown = (JSON.parse(json) as { sub?: unknown }).sub;
-    if (typeof sub === 'string' && sub) return sub;
-  } catch {
-    // fall through
-  }
-  throw new ApiError('UNAUTHENTICATED', 'Session expired. Sign in again.');
-}
+export function createGrpcAuth(transport: Transport, now: () => number = Date.now): AuthApi {
+  const client: Client<typeof IdentityService> = createClient(IdentityService, transport);
 
-export function createGrpcAuth(
-  transport: Transport,
-  tokens: TokenStore,
-  now: () => number = Date.now,
-): AuthApi {
-  const auth: Client<typeof AuthService> = createClient(AuthService, transport);
-  const users: Client<typeof UserService> = createClient(UserService, transport);
-
-  const toTokens = (r: { accessToken: string; refreshToken: string; expiresIn: bigint }): AuthTokens => ({
-    accessToken: r.accessToken,
-    refreshToken: r.refreshToken,
-    expiresAt: now() + Number(r.expiresIn) * MS_PER_SECOND,
-  });
-
-  const profile = async (userId: string, accessToken: string, signal?: AbortSignal) =>
-    userFromProfile(
-      await users.getProfile({ userId }, { signal, headers: { Authorization: `Bearer ${accessToken}` } }),
-    );
+  const session = (res: { user?: Parameters<typeof toUser>[0]; tokens?: Parameters<typeof toTokens>[0] }) => {
+    if (!res.user || !res.tokens) throw new ApiError('INTERNAL', EMPTY_RESPONSE);
+    return { tokens: toTokens(res.tokens, now()), user: toUser(res.user) };
+  };
 
   return {
     register: (input, opts) =>
-      call(async () => {
-        const username = input.email.split('@')[0] ?? input.email;
-        await auth.register(
-          { email: input.email, password: input.password, fullName: input.fullName, username },
-          { signal: opts?.signal },
-        );
-      }),
+      call(async () =>
+        session(
+          await client.register(
+            { email: input.email, password: input.password, displayName: input.fullName },
+            { signal: opts?.signal },
+          ),
+        ),
+      ),
 
     login: (email, password, opts) =>
-      call(async () => {
-        const res = await auth.login({ email, password }, { signal: opts?.signal });
-        // LoginResponse has no role/email, so load the full profile with the fresh token.
-        const user = await profile(subjectOf(res.accessToken), res.accessToken, opts?.signal);
-        return { tokens: toTokens(res), user };
-      }),
+      call(async () => session(await client.login({ email, password }, { signal: opts?.signal }))),
 
     refresh: (refreshToken, opts) =>
-      call(async () => toTokens(await auth.refreshToken({ refreshToken }, { signal: opts?.signal }))),
+      call(async () => toTokens((await client.refresh({ refreshToken }, { signal: opts?.signal })).tokens, now())),
 
     logout: (t, opts) =>
       call(async () => {
-        await auth.logout(t, { signal: opts?.signal });
+        await client.logout({ refreshToken: t.refreshToken }, { signal: opts?.signal });
       }),
 
     getMe: (opts) =>
       call(async () => {
-        const token = tokens.get()?.accessToken;
-        if (!token) throw new ApiError('UNAUTHENTICATED', 'Session expired. Sign in again.');
-        return profile(subjectOf(token), token, opts?.signal);
+        const { user } = await client.getMe({}, { signal: opts?.signal });
+        if (!user) throw new ApiError('INTERNAL', EMPTY_RESPONSE);
+        return toUser(user);
       }),
 
-    updateProfile: () => Promise.reject(new ApiError('UNIMPLEMENTED', 'chưa nối BE')),
+    updateProfile: (input, opts) =>
+      call(async () => {
+        const { user } = await client.updateProfile({ displayName: input.displayName }, { signal: opts?.signal });
+        if (!user) throw new ApiError('INTERNAL', EMPTY_RESPONSE);
+        return toUser(user);
+      }),
 
-    deleteAccount: () => Promise.reject(new ApiError('UNIMPLEMENTED', 'chưa nối BE')),
+    deleteAccount: (password, opts) =>
+      call(async () => {
+        await client.deleteAccount({ password }, { signal: opts?.signal });
+      }),
   };
 }
