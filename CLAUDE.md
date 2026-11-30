@@ -1,12 +1,12 @@
 # CLAUDE.md
 
 ## Project
-- **What it is**: web front end for candidates (chat interview UC2–UC4, FR-47) and admins; replaces the removed `AI-service/ai-service-ui`. **No code yet.**
-- **Stack**: framework not chosen yet. Talks only to Interview Service and Identity Service via gRPC-web through Traefik (`@connectrpc/connect-web`, TypeScript generated from `.proto` with `protoc-gen-es`). Unary + server-streaming only (gRPC-web limit).
-- **Build / test / lint**: not set up yet.
-- **Layout**: not set up yet.
+- **What it is**: MockTerm — terminal-themed web front end for candidates (landing, auth, chat interview UC1–UC7, CV advisor) and admins (users, KB cards, build jobs); replaces the removed `AI-service/ai-service-ui`.
+- **Stack**: React 19 + Vite 8 + TypeScript (strict), Tailwind CSS v4 (CSS theme tokens), React Router v7, TanStack Query v5, `@connectrpc/connect-web` + `@bufbuild/protoc-gen-es` (`buf`), Vitest + Testing Library, ESLint; npm (Node >= 22). `VITE_API_MODE=mock|grpc` (defaults to `mock`). Talks to Identity and Interview services via gRPC-web through Traefik (unary + server-streaming only); CV and `ai.AdminService` use interface + mock adapters until protos land.
+- **Build / test / lint**: `npm run dev` · `npm run lint` (`eslint .`) · `npm run typecheck` (`tsc -b --noEmit`) · `npm test` (`vitest run`) · `npm run build` (`tsc -b && vite build`) · `npm run gen` (`buf generate`).
+- **Layout**: `proto/` (buf module) · `src/gen/` (generated, do not edit) · `src/api/` (`ports.ts`, `types.ts`, `errors.ts`, `mock/`, `grpc/`, `ApiProvider.tsx`) · `src/auth/` (`AuthProvider.tsx`, `guards.tsx`) · `src/ui/` (terminal primitives) · `src/styles/` (Tailwind v4 tokens) · `src/app/` (`router.tsx`, `App.tsx`) · `src/features/` (`landing/`, `auth/`, `chat/`, `admin/`, lazy-loaded) · `src/test/` (Vitest setup & helpers).
 - **Domain glossary**: session modes `PERSONALIZED | TOPIC | JD`; JWT from Identity `Login` sent as `Authorization: Bearer`; `WatchSession` / `StreamTurn` are server streams (reconnect with `last_status`).
-- **Docs**: `../docs/interview-service/architecture/API.md`, `../docs/identity-service/architecture/API.md`, `../docs/api-gateway/TRAEFIK.md`, `../docs/api.html`.
+- **Docs**: `README.md`, `../docs/interview-service/architecture/API.md`, `../docs/identity-service/architecture/API.md`, `../docs/api-gateway/TRAEFIK.md`, `../docs/api.html`.
 
 <!-- Kit part: provided by the fullstack-kit plugin. -->
 ## How we work (fullstack-kit)
