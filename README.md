@@ -4,8 +4,9 @@ Web front end for the IT interview conversational system: candidates practise
 interviews in a chat, admins manage users and the card bank. Terminal look
 (dark phosphor-green, light "paper" theme via `prefers-color-scheme`).
 
-Talks to Identity and Interview services over gRPC-web (Traefik). The CV service
-and `ai.AdminService` have no proto yet, so those ports are mocked.
+Talks to the Identity service (`identity.IdentityService`) over gRPC-web (Traefik).
+Interview, CV and `ai.AdminService` have contracts but no backend yet, so those
+ports stay on mock adapters (hybrid mode, below).
 
 ## Prerequisites
 - Node 22 (`nvm use`, see `.nvmrc`), npm
@@ -21,8 +22,16 @@ Mock logins: `dev@example.com` / `dev12345` (candidate), `admin@example.com` / `
 ## Environment (`.env.example`)
 | Var | Values | Notes |
 |---|---|---|
-| `VITE_API_MODE` | `mock` (default), `grpc` | validated at startup |
-| `VITE_API_BASE_URL` | URL | Traefik gateway; required for `grpc` |
+| `VITE_API_MODE` | `mock` (default), `grpc` | `grpc` = hybrid: only `auth` + `adminUsers` use gRPC |
+| `VITE_API_BASE_URL` | URL | Traefik gateway; required when any port uses `grpc` |
+| `VITE_API_MODE_AUTH`, `_ADMIN_USERS` | `mock`, `grpc` | per-port override |
+| `VITE_API_MODE_INTERVIEW`, `_CV`, `_KB` | `mock` | `grpc` fails at startup (no backend yet) |
+
+Hybrid mode: with `VITE_API_MODE=grpc` the Identity-backed ports (login, register,
+refresh, profile, delete account, admin user list/role/status) are real; interview
+sessions, CV and KB cards/jobs/ingest/stats remain in-memory mocks. Mocked ports run
+as a fixed seeded user, independent of the real login. Add a port to `GRPC_PORTS`
+in `src/api/index.ts` when its adapter lands.
 
 Nothing in `.env` is secret: everything `VITE_*` ships to the browser.
 
@@ -68,11 +77,20 @@ Health check: `http://localhost:8081/healthz` returns `200 ok`.
 
 ## Scripts
 `dev`, `build` (`tsc -b && vite build`), `preview`, `lint`, `typecheck`, `test`,
-`gen` (`buf generate` from `proto/` into `src/gen/`, committed).
+`gen` (`buf generate` from `proto/shared/` into `src/gen/`, committed; CI fails on drift).
+
+## Shared proto contract
+`proto/shared/` is a copy of the private `NgMinPhuc/Interview-proto` (common, identity,
+interview, cv, plus `ai/admin_service` and `ai/session_state`); `proto/shared/SOURCE`
+pins the ref and sha. Never edit it by hand. To bump:
+```sh
+scripts/sync-proto.sh <sha|tag|branch>   # uses ../Interview-proto if present, else `gh repo clone`
+npm run gen
+```
 
 ## Layout
 ```
-proto/            Identity + Interview .proto copies (buf module)
+proto/shared/     synced Interview-proto copy (buf module, see scripts/sync-proto.sh)
 src/gen/          generated protobuf-es code (do not edit, not linted)
 src/api/          types.ts (domain), ports.ts (interfaces), errors.ts (ApiError)
   mock/           in-memory fakes with seeded IT data
@@ -89,6 +107,6 @@ src/test/         vitest setup, renderWithProviders / renderSignedIn
 ## Notes
 - Access token lives in memory; the refresh token is in `sessionStorage` until
   the gateway offers an HttpOnly cookie endpoint.
-- The CV service and `ai.AdminService` use interface-backed mock adapters until
-  their `.proto` contracts land.
+- Interview, CV and `ai.AdminService` use interface-backed mock adapters until their
+  backends land; `src/api/grpc/interviewMappers.ts` already maps their shared protos.
 - Server-side checks are the real access control; guards only shape the UI.

@@ -2,6 +2,7 @@ import { ApiError } from '../errors';
 import type { AuthApi } from '../ports';
 import type { AuthTokens } from '../types';
 import { ACCESS_TTL_MS, accessTokenFor, currentUser, toPublicUser, type MockDb } from './db';
+import type { MockUser } from './seed';
 import { wait } from './runtime';
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -28,7 +29,7 @@ export function createMockAuth(db: MockDb): AuthApi {
       if (db.users.some((u) => u.email === email)) {
         throw new ApiError('ALREADY_EXISTS', 'That email is already registered. Sign in instead.');
       }
-      db.users.push({
+      const created: MockUser = {
         id: runtime.newId('usr'),
         email,
         password: input.password,
@@ -36,7 +37,9 @@ export function createMockAuth(db: MockDb): AuthApi {
         role: 'CANDIDATE',
         status: 'ACTIVE',
         createdAt: runtime.now().toISOString(),
-      });
+      };
+      db.users.push(created);
+      return { tokens: issueTokens(created.id), user: toPublicUser(created) };
     },
 
     async login(email, password, opts) {

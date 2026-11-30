@@ -1,15 +1,12 @@
 version: v2
 modules:
-  - path: proto
+  # Synced copy of Interview-proto (see scripts/sync-proto.sh); never edit by hand.
+  - path: proto/shared
 lint:
   use:
     - STANDARD
   except:
     - PACKAGE_VERSION_SUFFIX
-    - PACKAGE_DIRECTORY_MATCH
-    - RPC_REQUEST_RESPONSE_UNIQUE
-    - RPC_RESPONSE_STANDARD_NAME
-    - ENUM_VALUE_PREFIX
 breaking:
   use:
     - FILE

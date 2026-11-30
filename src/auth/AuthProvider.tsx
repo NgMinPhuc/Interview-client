@@ -119,10 +119,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const register = useCallback(
     async (input: RegisterInput) => {
-      await api.auth.register(input);
-      await login(input.email, input.password);
+      const result = await api.auth.register(input);
+      applyTokens(result.tokens);
+      setUser(result.user);
+      setStatus('authenticated');
     },
-    [api, login],
+    [api, applyTokens],
   );
 
   const logout = useCallback(async () => {

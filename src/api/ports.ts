@@ -31,7 +31,8 @@ export interface RegisterInput {
 }
 
 export interface AuthApi {
-  register(input: RegisterInput, opts?: CallOptions): Promise<void>;
+  /** Creates the account and signs in: the server returns tokens with the new user. */
+  register(input: RegisterInput, opts?: CallOptions): Promise<{ tokens: AuthTokens; user: User }>;
   login(email: string, password: string, opts?: CallOptions): Promise<{ tokens: AuthTokens; user: User }>;
   refresh(refreshToken: string, opts?: CallOptions): Promise<AuthTokens>;
   logout(tokens: { accessToken: string; refreshToken: string }, opts?: CallOptions): Promise<void>;

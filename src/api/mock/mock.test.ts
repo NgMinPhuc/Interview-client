@@ -52,6 +52,14 @@ describe('mock auth', () => {
     ).rejects.toMatchObject({ code: 'ALREADY_EXISTS' });
   });
 
+  it('registers and returns the new user with tokens', async () => {
+    const { api } = setup();
+    const res = await api.auth.register({ email: 'new@example.com', password: 'longenough1', fullName: 'New' });
+    expect(res.user).toMatchObject({ email: 'new@example.com', fullName: 'New', role: 'CANDIDATE' });
+    expect(res.tokens.accessToken).not.toBe('');
+    await expect(api.auth.refresh(res.tokens.refreshToken)).resolves.toBeDefined();
+  });
+
   it('rotates refresh tokens: a used token cannot be reused', async () => {
     const { api } = setup();
     const { tokens } = await api.auth.login('dev@example.com', 'dev12345');
