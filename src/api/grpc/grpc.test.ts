@@ -52,15 +52,15 @@ describe('readApiEnv', () => {
 });
 
 describe('hybrid mode wiring', () => {
-  it('switches only the ports with a gRPC adapter when mode is grpc', () => {
+  it('switches every port to gRPC when mode is grpc', () => {
     expect(resolvePorts({ mode: 'grpc' })).toEqual({
       auth: 'grpc',
       adminUsers: 'grpc',
-      interview: 'mock',
-      cv: 'mock',
-      kb: 'mock',
+      interview: 'grpc',
+      cv: 'grpc',
+      kb: 'grpc',
     });
-    expect(GRPC_PORTS).toEqual(['auth', 'adminUsers']);
+    expect(GRPC_PORTS).toEqual(['auth', 'adminUsers', 'interview', 'cv', 'kb']);
   });
 
   it('keeps every port mocked in mock mode', () => {
@@ -68,12 +68,12 @@ describe('hybrid mode wiring', () => {
   });
 
   it('allows a per-port override back to mock', () => {
-    expect(resolvePorts({ mode: 'grpc', ports: { adminUsers: 'mock' } }).adminUsers).toBe('mock');
-  });
-
-  it('fails at startup when a port without a gRPC backend is set to grpc', () => {
-    const env = { VITE_API_MODE_INTERVIEW: 'grpc', VITE_API_BASE_URL: 'http://localhost:8080' };
-    expect(() => readApiEnv(env)).toThrow(/'interview' has no gRPC backend/);
+    expect(resolvePorts({ mode: 'grpc', ports: { adminUsers: 'mock', cv: 'mock' } })).toMatchObject({
+      adminUsers: 'mock',
+      cv: 'mock',
+      interview: 'grpc',
+      kb: 'grpc',
+    });
   });
 
   it('rejects an unknown per-port mode', () => {
@@ -84,8 +84,13 @@ describe('hybrid mode wiring', () => {
     expect(() => readApiEnv({ VITE_API_MODE_AUTH: 'grpc' })).toThrow(/VITE_API_BASE_URL/);
   });
 
-  it('builds an Api whose interview, cv and kb ports stay on the mock', async () => {
-    const api = createApi({ mode: 'grpc', baseUrl: 'http://localhost:8080', tokens: createTokenStore() });
+  it('allows mixing mock and grpc ports in hybrid mode', async () => {
+    const api = createApi({
+      mode: 'grpc',
+      ports: { interview: 'mock', cv: 'mock', kb: 'mock' },
+      baseUrl: 'http://localhost:8080',
+      tokens: createTokenStore(),
+    });
     expect((await api.admin.listCards()).length).toBeGreaterThan(0);
     expect((await api.interview.listSessions()).items).toBeDefined();
     expect(await api.cv.getProfile()).toBeNull();

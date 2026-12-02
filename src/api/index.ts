@@ -10,8 +10,8 @@ export type ApiMode = 'mock' | 'grpc';
 /** Independently switchable backends. `kb` is ai.AdminService (cards, jobs, ingest, stats). */
 export type PortName = 'auth' | 'adminUsers' | 'interview' | 'cv' | 'kb';
 
-/** Ports that have a gRPC adapter. The rest stay mocked until their backend ships. */
-export const GRPC_PORTS: readonly PortName[] = ['auth', 'adminUsers'];
+/** Ports that have a gRPC adapter. */
+export const GRPC_PORTS: readonly PortName[] = ['auth', 'adminUsers', 'interview', 'cv', 'kb'];
 
 const ALL_PORTS: readonly PortName[] = ['auth', 'adminUsers', 'interview', 'cv', 'kb'];
 
@@ -88,11 +88,12 @@ export function createApi(config: ApiConfig): Api {
   const admin = createDetachedMockApi(ADMIN_ID).admin;
   return {
     auth: ports.auth === 'grpc' ? grpc.auth : candidate.auth,
-    interview: candidate.interview,
-    cv: candidate.cv,
+    interview: ports.interview === 'grpc' ? grpc.interview : candidate.interview,
+    cv: ports.cv === 'grpc' ? grpc.cv : candidate.cv,
     admin: {
       ...admin,
       ...(ports.adminUsers === 'grpc' ? grpc.adminUsers : {}),
+      ...(ports.kb === 'grpc' ? grpc.kb : {}),
     },
   };
 }
