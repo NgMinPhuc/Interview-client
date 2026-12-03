@@ -1,4 +1,5 @@
 import { createClient, type Client, type Transport } from '@connectrpc/connect';
+import { CvFileFormat, CvService } from '../../gen/cv/cv_service_pb';
 import {
   InterviewService,
   SessionStatus as PbSessionStatus,
@@ -16,15 +17,50 @@ const DEFAULT_PAGE_SIZE = 20;
 /** Adaptive interview sessions: `interview.InterviewService` over gRPC-web. */
 export function createGrpcInterview(transport: Transport): InterviewApi {
   const client: Client<typeof InterviewService> = createClient(InterviewService, transport);
+  const cvClient: Client<typeof CvService> = createClient(CvService, transport);
 
   const openingCards = new Map<string, Card>();
   const pendingTurnEvents = new Map<string, { res: SubmitAnswerResponse; turnNo: number }>();
   const turnCounters = new Map<string, number>();
 
+  async function ensureCvId(cvText: string | undefined, topic: string | undefined, signal?: AbortSignal): Promise<string> {
+    if (cvText?.trim()) {
+      const up = await cvClient.uploadCv(
+        { format: CvFileFormat.TEXT, rawText: cvText.trim(), label: 'session-cv' },
+        { signal },
+      );
+      return up.cvId;
+    }
+    const existing = await cvClient.listCvs({ page: pageRequest(1, '') }, { signal });
+    if (existing.cvs[0]?.cvId) return existing.cvs[0].cvId;
+    const fallbackText = `Candidate Profile\nSkills: ${topic?.trim() || 'Go, PostgreSQL, Docker, System Design'}`;
+    const up = await cvClient.uploadCv(
+      { format: CvFileFormat.TEXT, rawText: fallbackText, label: 'auto-profile' },
+      { signal },
+    );
+    return up.cvId;
+  }
+
+  async function ensureJdId(
+    jobDescription: string | undefined,
+    topic: string | undefined,
+    signal?: AbortSignal,
+  ): Promise<string> {
+    const rawText = jobDescription?.trim() || `Technical interview focused on: ${topic?.trim() || 'Backend Engineering'}`;
+    const title = topic?.trim() || rawText.split('\n')[0]?.trim().slice(0, 80) || 'Technical Interview';
+    const jd = await cvClient.createJd({ title, rawText }, { signal });
+    return jd.jdId;
+  }
+
   return {
     createSession: (input, opts) =>
       call(async () => {
-        const res = await client.startSession({ cvId: '', jdId: '' }, { signal: opts?.signal });
+        const signal = opts?.signal;
+        const [cvId, jdId] = await Promise.all([
+          ensureCvId(input.cvText, input.topic, signal),
+          ensureJdId(input.jobDescription, input.topic, signal),
+        ]);
+        const res = await client.startSession({ cvId, jdId }, { signal });
         const firstCard = res.firstQuestion ? toCard(res.firstQuestion) : undefined;
         if (firstCard) openingCards.set(res.sessionId, firstCard);
         turnCounters.set(res.sessionId, 0);
