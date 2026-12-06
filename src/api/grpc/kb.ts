@@ -1,5 +1,6 @@
 import { createClient, type Client, type Transport } from '@connectrpc/connect';
 import { AdminService } from '../../gen/ai/admin_service_pb';
+import { IdentityService } from '../../gen/identity/identity_pb';
 import type { AdminApi } from '../ports';
 import type { AdminStats, BuildJob, KbCard } from '../types';
 import { call } from './errors';
@@ -17,6 +18,7 @@ export type AdminKbApi = Pick<
 /** KB & Card Bank admin: `ai.AdminService` over gRPC-web. */
 export function createGrpcAdminKb(transport: Transport): AdminKbApi {
   const client: Client<typeof AdminService> = createClient(AdminService, transport);
+  const identityClient: Client<typeof IdentityService> = createClient(IdentityService, transport);
   const trackedJobIds: string[] = [];
 
   return {
@@ -102,13 +104,17 @@ export function createGrpcAdminKb(transport: Transport): AdminKbApi {
 
     getStats: (opts) =>
       call(async () => {
-        const res = await client.listCards(
-          { includeRejected: true, page: pageRequest(CARDS_PAGE_SIZE, '') },
-          { signal: opts?.signal },
-        );
-        const cards = res.cards.map(toKbCard);
+        const signal = opts?.signal;
+        const [cardsRes, usersCount] = await Promise.all([
+          client.listCards({ includeRejected: true, page: pageRequest(CARDS_PAGE_SIZE, '') }, { signal }),
+          identityClient
+            .listUsers({ page: pageRequest(1, '') }, { signal })
+            .then((r) => r.page?.totalSize || r.users.length)
+            .catch(() => 0),
+        ]);
+        const cards = cardsRes.cards.map(toKbCard);
         return {
-          users: 0,
+          users: usersCount,
           sessions: 0,
           activeCards: cards.filter((c) => c.status === 'ACTIVE').length,
           rejectedCards: cards.filter((c) => c.status === 'REJECTED').length,
