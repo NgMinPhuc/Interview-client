@@ -3,7 +3,7 @@ import { useState, type ChangeEvent, type FormEvent } from 'react';
 import { Link } from 'react-router';
 import { describeError, type DocumentInput, type IngestDocumentsResult } from '../../api';
 import { useApi } from '../../api/ApiProvider';
-import { Button, ErrorBox, TerminalWindow, TextArea, TextField } from '../../ui';
+import { Button, ErrorBox, Panel, TextArea, TextField } from '../../ui';
 import { adminKeys } from './queries';
 
 export const MAX_DOC_BYTES = 200 * 1024; // 200 KB
@@ -111,7 +111,7 @@ export function DocumentsPage() {
   }
 
   return (
-    <TerminalWindow title="Ingest Knowledge Base Document" as="h2">
+    <Panel title="Ingest Knowledge Base Document" as="h2">
       <form onSubmit={handleSubmit} className="space-y-4">
         <p className="m-0 font-sans text-xs text-muted">
           Paste Markdown or upload a <code>.md</code> file (max {Math.round(MAX_DOC_BYTES / 1024)} KB). Title,
@@ -219,6 +219,6 @@ export function DocumentsPage() {
           </Button>
         </div>
       </form>
-    </TerminalWindow>
+    </Panel>
   );
 }

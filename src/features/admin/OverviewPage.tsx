@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router';
 import { describeError, type BuildJob } from '../../api';
 import { useApi } from '../../api/ApiProvider';
-import { AsciiSpinner, Badge, EmptyState, ErrorBox, TerminalWindow, type BadgeTone } from '../../ui';
+import { Badge, EmptyState, ErrorBox, Panel, Spinner, type BadgeTone } from '../../ui';
 import { AdminOverviewAnalytics } from './AdminCharts';
 import { adminKeys } from './queries';
 import { StatsCards } from './StatsCards';
@@ -35,15 +35,10 @@ const JOB_TONES: Record<BuildJob['status'], BadgeTone> = {
   FAILED: 'danger',
 };
 
-const BAR_BLOCKS = 10;
-
-function computeProgress(progress: number): { pct: number; filled: number } {
+function computeProgress(progress: number): number {
   const safe = Number.isFinite(progress) ? progress : 0;
   const clamped = Math.max(0, Math.min(1, safe));
-  return {
-    pct: Math.round(clamped * 100),
-    filled: Math.round(clamped * BAR_BLOCKS),
-  };
+  return Math.round(clamped * 100);
 }
 
 /** Admin overview (`/admin`): system KPIs, quick actions, and recent build jobs status. */
@@ -63,27 +58,29 @@ export function OverviewPage() {
       <AdminOverviewAnalytics />
 
       <div className="grid gap-6 lg:grid-cols-2">
-        <TerminalWindow title="Quick Actions" as="h2">
+        <Panel title="Quick Actions" as="h2">
           <div className="space-y-3">
             {QUICK_ACTIONS.map((action) => (
               <Link
                 key={action.to}
                 to={action.to}
-                className="group flex items-center justify-between gap-4 border-2 border-border bg-bg p-4 transition-colors hover:border-accent hover:bg-elevated/60"
+                className="adm-card adm-card-interactive group flex items-center justify-between gap-4 bg-bg/70 p-4 hover:border-accent/60 hover:bg-elevated/60"
               >
                 <div className="min-w-0 space-y-1">
-                  <p className="m-0 font-sans text-sm font-semibold text-fg group-hover:text-accent">
+                  <p className="m-0 font-sans text-sm font-semibold text-fg transition-colors group-hover:text-accent">
                     {action.title}
                   </p>
                   <p className="m-0 font-sans text-xs text-muted">{action.description}</p>
                 </div>
-                <span className="shrink-0 font-sans text-xs font-medium text-accent">{action.cta} →</span>
+                <span className="shrink-0 font-sans text-xs font-medium text-accent transition-transform group-hover:translate-x-0.5">
+                  {action.cta} →
+                </span>
               </Link>
             ))}
           </div>
-        </TerminalWindow>
+        </Panel>
 
-        <TerminalWindow
+        <Panel
           title="Recent Build Jobs"
           as="h2"
           actions={
@@ -93,7 +90,7 @@ export function OverviewPage() {
           }
         >
           {jobsQuery.isPending ? (
-            <AsciiSpinner label="Loading recent build jobs" />
+            <Spinner label="Loading recent build jobs" />
           ) : jobsQuery.error ? (
             <ErrorBox message={describeError(jobsQuery.error)} onRetry={() => void jobsQuery.refetch()} />
           ) : recentJobs.length === 0 ? (
@@ -104,16 +101,16 @@ export function OverviewPage() {
           ) : (
             <ul className="m-0 list-none space-y-3 p-0">
               {recentJobs.map((job) => {
-                const { pct, filled } = computeProgress(job.progress);
+                const pct = computeProgress(job.progress);
                 const fillClass =
                   job.status === 'FAILED'
-                    ? 'border-danger bg-danger'
+                    ? 'bg-danger'
                     : pct === 100
-                      ? 'border-green bg-green'
-                      : 'border-accent bg-accent';
+                      ? 'bg-green'
+                      : 'bg-accent';
 
                 return (
-                  <li key={job.id} className="space-y-2 border-2 border-border bg-bg p-3.5">
+                  <li key={job.id} className="adm-card space-y-2 bg-bg/70 p-3.5">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="font-mono text-xs text-muted">{job.id}</span>
                       <Badge tone={JOB_TONES[job.status]}>{job.status}</Badge>
@@ -125,18 +122,14 @@ export function OverviewPage() {
                       aria-valuenow={pct}
                       aria-valuemin={0}
                       aria-valuemax={100}
-                      className="flex items-center justify-between gap-2"
+                      className="flex items-center gap-3"
                     >
-                      <span aria-hidden="true" className="inline-flex items-center gap-0.5">
-                        {Array.from({ length: BAR_BLOCKS }, (_, idx) => (
-                          <span
-                            key={idx}
-                            className={`inline-block h-2.5 w-2 border ${
-                              idx < filled ? fillClass : 'border-border bg-elevated'
-                            }`}
-                          />
-                        ))}
-                      </span>
+                      <div aria-hidden="true" className="h-2 flex-1 overflow-hidden rounded-full bg-elevated">
+                        <div
+                          className={`adm-bar-grow-x h-full rounded-full ${fillClass}`}
+                          style={{ width: `${pct}%` }}
+                        />
+                      </div>
                       <span className="font-mono text-xs tabular-nums text-muted">{pct}%</span>
                     </div>
                   </li>
@@ -144,7 +137,7 @@ export function OverviewPage() {
               })}
             </ul>
           )}
-        </TerminalWindow>
+        </Panel>
       </div>
     </div>
   );

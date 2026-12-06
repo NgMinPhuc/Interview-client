@@ -3,13 +3,13 @@ import { useState } from 'react';
 import { describeError, type KbCard } from '../../api';
 import { useApi } from '../../api/ApiProvider';
 import {
-  AsciiSpinner,
+  Spinner,
   Badge,
   Button,
   DataTable,
   ErrorBox,
   Select,
-  TerminalWindow,
+  Panel,
   TextField,
   type Column,
 } from '../../ui';
@@ -117,7 +117,7 @@ export function KbCardsPanel() {
   ];
 
   return (
-    <TerminalWindow title="Knowledge Base Cards" as="h2">
+    <Panel title="Knowledge Base Cards" as="h2">
       <div className="space-y-4">
         <div className="grid gap-3 sm:grid-cols-2 md:max-w-xl">
           <TextField
@@ -137,7 +137,7 @@ export function KbCardsPanel() {
         {rejectMutation.error ? <ErrorBox title="Reject failed" message={describeError(rejectMutation.error)} /> : null}
 
         {cardsQuery.isPending ? (
-          <AsciiSpinner label="Loading KB cards" />
+          <Spinner label="Loading KB cards" />
         ) : cardsQuery.error ? (
           <ErrorBox message={describeError(cardsQuery.error)} onRetry={() => void cardsQuery.refetch()} />
         ) : (
@@ -150,6 +150,6 @@ export function KbCardsPanel() {
           />
         )}
       </div>
-    </TerminalWindow>
+    </Panel>
   );
 }

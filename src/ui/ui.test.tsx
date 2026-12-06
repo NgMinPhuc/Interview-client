@@ -1,7 +1,7 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
-import { Button, DataTable, ErrorBox, TerminalWindow, TextField } from './index';
+import { Button, DataTable, ErrorBox, Panel, Spinner, TerminalWindow, TextField } from './index';
 
 describe('Button', () => {
   it('is disabled and busy while loading, and does not fire clicks', async () => {
@@ -58,5 +58,16 @@ describe('TerminalWindow and DataTable', () => {
     expect(screen.getByRole('table', { name: 'people' })).toHaveTextContent('ada');
     rerender(<DataTable caption="people" columns={columns} rows={[]} getRowKey={(r) => r.n} emptyMessage="nobody here" />);
     expect(screen.getByText(/nobody here/)).toBeInTheDocument();
+  });
+
+  it('renders Panel with accessible region and Spinner with status role', () => {
+    render(
+      <Panel title="Overview" subtitle="Live metrics">
+        <Spinner label="Fetching metrics" />
+      </Panel>,
+    );
+    const region = screen.getByRole('region', { name: 'Overview' });
+    expect(region).toHaveTextContent('Live metrics');
+    expect(screen.getByRole('status')).toHaveTextContent('Fetching metrics');
   });
 });
