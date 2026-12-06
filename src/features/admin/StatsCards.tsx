@@ -26,13 +26,11 @@ function shouldReduceMotion(): boolean {
 }
 
 function useCountUp(target: number, durationMs = 420): number {
-  const [value, setValue] = useState(() => (shouldReduceMotion() ? target : 0));
+  const reduced = shouldReduceMotion();
+  const [value, setValue] = useState(() => (reduced ? target : 0));
 
   useEffect(() => {
-    if (shouldReduceMotion() || target === 0) {
-      setValue(target);
-      return;
-    }
+    if (reduced || target === 0) return;
     let rafId = 0;
     const start = performance.now();
     const tick = (now: number) => {
@@ -45,9 +43,9 @@ function useCountUp(target: number, durationMs = 420): number {
     };
     rafId = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(rafId);
-  }, [target, durationMs]);
+  }, [reduced, target, durationMs]);
 
-  return value;
+  return reduced || target === 0 ? target : value;
 }
 
 function AnimatedStatCard({ metric, value, index }: { metric: StatMetric; value: number; index: number }) {
