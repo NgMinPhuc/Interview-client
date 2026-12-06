@@ -1,6 +1,5 @@
 /**
  * Pure mappers from the shared Interview / CV / ai.AdminService protos to domain types.
- * Not wired yet: those ports stay on mock adapters until their backends ship.
  */
 import {
   CvPassageType,
@@ -84,10 +83,17 @@ export function toSession(s: SessionSummary): Session {
 const textsOf = (nuggets: NuggetEvidence[], ...labels: NuggetLabel[]): string[] =>
   nuggets.filter((n) => labels.includes(n.label)).map((n) => n.nuggetText);
 
+/** Convert a Beta-distribution mean in [0, 1] (or already 0..100) to an integer percentage 0..100. */
+export function toScorePercent(mean: number | undefined): number {
+  if (mean === undefined || !Number.isFinite(mean)) return 0;
+  const pct = mean <= 1 ? mean * 100 : mean;
+  return Math.max(0, Math.min(100, Math.round(pct)));
+}
+
 export function toSkillReport(s: PbSkillReport): SkillReport {
   return {
     skillId: s.skillId,
-    score: s.score?.mean ?? 0,
+    score: toScorePercent(s.score?.mean),
     covered: textsOf(s.nuggets, NuggetLabel.COVERED),
     missing: textsOf(s.nuggets, NuggetLabel.MISSING, NuggetLabel.CONTRADICTED),
     citations: s.studyMaterials.map(toSource),

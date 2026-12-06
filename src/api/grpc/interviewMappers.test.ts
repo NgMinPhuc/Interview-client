@@ -87,7 +87,7 @@ describe('interview mappers', () => {
         ],
       }),
     );
-    expect(report.skills[0]).toMatchObject({ skillId: 'go', score: 0.7, covered: ['a'], missing: ['b'], toReview: ['c'] });
+    expect(report.skills[0]).toMatchObject({ skillId: 'go', score: 70, covered: ['a'], missing: ['b'], toReview: ['c'] });
     expect(report.skills[0]?.citations).toHaveLength(1);
   });
 

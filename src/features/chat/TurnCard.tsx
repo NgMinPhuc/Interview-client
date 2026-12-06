@@ -59,10 +59,15 @@ export function TurnCard({ turn, isStreaming, streamingFeedback }: TurnCardProps
         className="space-y-3 border-2 border-border border-l-4 border-l-accent bg-surface/80 p-4"
         aria-live="polite"
       >
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <span className="font-sans text-[11px] font-semibold uppercase tracking-wider text-muted">
             Evaluation
           </span>
+          {turn.score !== undefined ? (
+            <Badge tone={turn.score >= 70 ? 'accent' : turn.score >= 40 ? 'warn' : 'danger'}>
+              Score {turn.score}%
+            </Badge>
+          ) : null}
           {turn.status !== 'DONE' ? <Badge tone="warn">{turn.status}</Badge> : null}
           {isStreaming ? (
             <span

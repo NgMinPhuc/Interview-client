@@ -138,6 +138,8 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
               ...t,
               status: 'DONE',
               feedback: state.streamingFeedback,
+              score: event.score ?? t.score,
+              sources: event.sources && event.sources.length > 0 ? event.sources : t.sources,
               next: { action: event.action, reason: event.reason },
             }
           : t,
@@ -172,7 +174,13 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
       const byTurnNo = new Map(action.detail.turns.map((t) => [t.turnNo, t]));
       const mergedTurns: ChatTurn[] = state.turns.map((t) => {
         const remote = byTurnNo.get(t.turnNo);
-        return remote ? { ...remote, next: t.next } : t;
+        if (!remote) return t;
+        return {
+          ...remote,
+          score: remote.score ?? t.score,
+          sources: remote.sources.length > 0 ? remote.sources : t.sources,
+          next: t.next,
+        };
       });
       return {
         ...state,

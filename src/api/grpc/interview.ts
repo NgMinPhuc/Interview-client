@@ -1,4 +1,5 @@
 import { createClient, type Client, type Transport } from '@connectrpc/connect';
+import { GuardVerdict, NuggetLabel, type NuggetEvidence } from '../../gen/common/common_pb';
 import { CvFileFormat, CvService } from '../../gen/cv/cv_service_pb';
 import {
   InterviewService,
@@ -9,10 +10,40 @@ import { ApiError } from '../errors';
 import type { InterviewApi } from '../ports';
 import type { Card, Session, SessionDetail, TurnEvent } from '../types';
 import { call } from './errors';
-import { toCard, toReport, toSession } from './interviewMappers';
+import { toCard, toNextAction, toReport, toScorePercent, toSession, toSource } from './interviewMappers';
 import { nextPageToken, pageRequest, timestampToIso } from './mappers';
 
 const DEFAULT_PAGE_SIZE = 20;
+
+const NUGGET_TAG: Partial<Record<NuggetLabel, string>> = {
+  [NuggetLabel.COVERED]: 'COVERED',
+  [NuggetLabel.PARTIAL]: 'PARTIAL',
+  [NuggetLabel.MISSING]: 'MISSING',
+  [NuggetLabel.CONTRADICTED]: 'CONTRADICTED',
+  [NuggetLabel.OUT_OF_EVIDENCE]: 'OUT_OF_EVIDENCE',
+};
+
+const GUARD_NOTICE: Partial<Record<GuardVerdict, string>> = {
+  [GuardVerdict.TOO_SHORT]: 'Answer was too short to evaluate thoroughly.',
+  [GuardVerdict.TOO_LONG]: 'Answer exceeded the maximum length.',
+  [GuardVerdict.OFF_TOPIC]: 'Answer was off-topic for the current question.',
+  [GuardVerdict.INJECTION]: 'Answer was flagged by the input safety guard.',
+};
+
+function formatTurnFeedback(res: SubmitAnswerResponse): string {
+  const lines: string[] = [];
+  const guardMsg = GUARD_NOTICE[res.guardVerdict] ?? GUARD_NOTICE[res.grading?.guardVerdict ?? GuardVerdict.UNSPECIFIED];
+  if (guardMsg) lines.push(guardMsg);
+  const nuggets: NuggetEvidence[] = res.grading?.nuggets ?? [];
+  for (const n of nuggets) {
+    if (!n.nuggetText) continue;
+    const tag = NUGGET_TAG[n.label];
+    const prefix = tag ? `[${tag}] ` : '';
+    const quote = n.quote ? ` — "${n.quote}"` : '';
+    lines.push(`${prefix}${n.nuggetText}${quote}`);
+  }
+  return lines.join('\n');
+}
 
 /** Adaptive interview sessions: `interview.InterviewService` over gRPC-web. */
 export function createGrpcInterview(transport: Transport): InterviewApi {
@@ -120,17 +151,25 @@ export function createGrpcInterview(transport: Transport): InterviewApi {
       pendingTurnEvents.delete(key);
       if (!entry) return;
       const { res, turnNo } = entry;
-      const nuggets = res.grading?.nuggets ?? [];
-      const summary = nuggets.map((n) => n.nuggetText).filter(Boolean).join('; ');
-      if (summary) {
-        yield { type: 'feedback_delta', text: summary };
+      const feedback = formatTurnFeedback(res);
+      if (feedback) {
+        yield { type: 'feedback_delta', text: feedback };
       }
+      const action = res.isCompleted
+        ? 'stop'
+        : res.nextQuestion
+          ? toNextAction(res.nextQuestion.policyAction)
+          : 'advance';
+      const score = res.grading?.updatedScore ? toScorePercent(res.grading.updatedScore.mean) : undefined;
+      const sources = (res.grading?.retrievedSources ?? []).map(toSource);
       yield {
         type: 'next',
-        action: res.isCompleted ? 'stop' : 'advance',
-        reason: summary,
+        action,
+        reason: res.isCompleted ? 'Session completed.' : `Next action: ${action}`,
         card: res.nextQuestion ? toCard(res.nextQuestion) : undefined,
         stateVersion: turnNo + 1,
+        score,
+        sources,
       };
     },
 

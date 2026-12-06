@@ -62,6 +62,7 @@ export interface Turn {
   card: Card;
   answer: string;
   feedback: string;
+  score?: number;
   status: TurnStatus;
   sources: Source[];
 }
@@ -70,7 +71,15 @@ export type NextAction = 'advance' | 'probe' | 'diagnose' | 'switch' | 'stop';
 
 export type TurnEvent =
   | { type: 'feedback_delta'; text: string }
-  | { type: 'next'; action: NextAction; reason: string; card?: Card; stateVersion: number };
+  | {
+      type: 'next';
+      action: NextAction;
+      reason: string;
+      card?: Card;
+      stateVersion: number;
+      score?: number;
+      sources?: Source[];
+    };
 
 export interface SkillReport {
   skillId: string;
