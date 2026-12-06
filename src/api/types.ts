@@ -95,6 +95,41 @@ export interface Report {
   skills: SkillReport[];
 }
 
+export type ReportView = 'USER' | 'ADMIN' | 'RECRUITER';
+
+export type AdminSessionStatus = 'ACTIVE' | 'COMPLETED';
+
+export interface AdminSessionSummary {
+  sessionId: string;
+  userId: string;
+  cvId: string;
+  jdId: string;
+  status: AdminSessionStatus;
+  turnCount: number;
+  overallScore: number;
+  startedAt: string;
+  completedAt?: string;
+  userAdvice: string;
+  recruiterSummary: string;
+  adminNotes: string;
+  disclaimer: string;
+}
+
+export interface AdminReport {
+  sessionId: string;
+  view: ReportView;
+  status: AdminSessionStatus;
+  overallScore: number;
+  skills: SkillReport[];
+  outOfKbSkills: { skillId: string; name: string }[];
+  startedAt: string;
+  completedAt?: string;
+  userAdvice: string;
+  recruiterSummary: string;
+  adminNotes: string;
+  disclaimer: string;
+}
+
 export interface CvProfile {
   id: string;
   skills: { skillId: string; level: 'STRONG' | 'PARTIAL' | 'GAP' }[];

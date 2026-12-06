@@ -24,6 +24,11 @@ const NAV_ITEMS: NavItem[] = [
     description: 'Search registered accounts, update roles, and manage access status.',
   },
   {
+    to: '/admin/sessions',
+    label: 'Sessions & Reports',
+    description: 'Inspect user interview sessions and role-scoped evaluation reports.',
+  },
+  {
     to: '/admin/kb',
     label: 'Knowledge Base',
     description: 'Filter interview question cards, review key points, and moderate entries.',

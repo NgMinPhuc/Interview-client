@@ -5,6 +5,7 @@ import { DocumentsPage } from './DocumentsPage';
 import { KbCardsPanel } from './KbCardsPanel';
 import { OverviewPage } from './OverviewPage';
 import { SandboxPage } from './SandboxPage';
+import { SessionsPage } from './SessionsPage';
 import { TelemetryPage } from './TelemetryPage';
 import { UsersSection } from './UsersSection';
 
@@ -15,6 +16,7 @@ export default function AdminPage() {
       <Route element={<AdminLayout />}>
         <Route index element={<OverviewPage />} />
         <Route path="users" element={<UsersSection />} />
+        <Route path="sessions" element={<SessionsPage />} />
         <Route path="kb" element={<KbCardsPanel />} />
         <Route path="documents" element={<DocumentsPage />} />
         <Route path="jobs" element={<BuildJobsPanel />} />

@@ -1,4 +1,7 @@
 import type {
+  AdminReport,
+  AdminSessionStatus,
+  AdminSessionSummary,
   AdminStats,
   AuthTokens,
   BuildJob,
@@ -11,6 +14,7 @@ import type {
   KbCard,
   Page,
   Report,
+  ReportView,
   Role,
   Session,
   SessionDetail,
@@ -84,6 +88,11 @@ export interface AdminApi {
   startBuildJob(skillIds: string[], opts?: CallOptions): Promise<BuildJob>;
   ingestDocuments(docs: DocumentInput[], opts?: CallOptions): Promise<IngestDocumentsResult>;
   getStats(opts?: CallOptions): Promise<AdminStats>;
+  listUserSessions(
+    input: { userId: string; status?: AdminSessionStatus; pageSize?: number; cursor?: string },
+    opts?: CallOptions,
+  ): Promise<Page<AdminSessionSummary>>;
+  getAdminReport(input: { sessionId: string; view: ReportView }, opts?: CallOptions): Promise<AdminReport>;
 }
 
 export interface Api {

@@ -11,6 +11,7 @@ import {
 } from '../../gen/common/common_pb';
 import { SuggestionGuardStatus, type CvSuggestion as PbCvSuggestion } from '../../gen/cv/cv_service_pb';
 import {
+  ReportView as PbReportView,
   SessionStatus as PbSessionStatus,
   type QuestionPrompt,
   type SessionReport,
@@ -18,12 +19,16 @@ import {
 } from '../../gen/interview/interview_pb';
 import { BuildJobStatus, type AdminCard, type GetBuildJobResponse } from '../../gen/ai/admin_service_pb';
 import type {
+  AdminReport,
+  AdminSessionStatus,
+  AdminSessionSummary,
   BuildJob,
   Card,
   CvSuggestion,
   KbCard,
   NextAction,
   Report,
+  ReportView,
   Session,
   SessionMode,
   SessionStatus,
@@ -103,6 +108,66 @@ export function toSkillReport(s: PbSkillReport): SkillReport {
 
 export function toReport(r: SessionReport): Report {
   return { sessionId: r.sessionId, skills: r.skills.map(toSkillReport) };
+}
+
+export const REPORT_VIEW_TO_PROTO: Record<ReportView, PbReportView> = {
+  USER: PbReportView.USER,
+  ADMIN: PbReportView.ADMIN,
+  RECRUITER: PbReportView.RECRUITER,
+};
+
+const PROTO_TO_REPORT_VIEW: Partial<Record<PbReportView, ReportView>> = {
+  [PbReportView.USER]: 'USER',
+  [PbReportView.ADMIN]: 'ADMIN',
+  [PbReportView.RECRUITER]: 'RECRUITER',
+};
+
+export function toReportView(v: PbReportView, fallback: ReportView = 'USER'): ReportView {
+  return PROTO_TO_REPORT_VIEW[v] ?? fallback;
+}
+
+export const ADMIN_STATUS_TO_PROTO: Record<AdminSessionStatus, PbSessionStatus> = {
+  ACTIVE: PbSessionStatus.ACTIVE,
+  COMPLETED: PbSessionStatus.COMPLETED,
+};
+
+function toAdminStatus(s: PbSessionStatus): AdminSessionStatus {
+  return s === PbSessionStatus.COMPLETED ? 'COMPLETED' : 'ACTIVE';
+}
+
+export function toAdminSessionSummary(s: SessionSummary, userId: string): AdminSessionSummary {
+  return {
+    sessionId: s.sessionId,
+    userId,
+    cvId: s.cvId,
+    jdId: s.jdId,
+    status: toAdminStatus(s.status),
+    turnCount: s.turnCount,
+    overallScore: toScorePercent(s.overallScore),
+    startedAt: timestampToIso(s.startedAt),
+    completedAt: s.completedAt ? timestampToIso(s.completedAt) : undefined,
+    userAdvice: s.userAdvice,
+    recruiterSummary: s.recruiterSummary,
+    adminNotes: s.adminNotes,
+    disclaimer: s.disclaimer,
+  };
+}
+
+export function toAdminReport(r: SessionReport, view: PbReportView, fallbackView: ReportView): AdminReport {
+  return {
+    sessionId: r.sessionId,
+    view: toReportView(view, fallbackView),
+    status: toAdminStatus(r.status),
+    overallScore: toScorePercent(r.overallScore),
+    skills: r.skills.map(toSkillReport),
+    outOfKbSkills: r.outOfKbSkills.map((sk) => ({ skillId: sk.skillId, name: sk.name })),
+    startedAt: timestampToIso(r.startedAt),
+    completedAt: r.completedAt ? timestampToIso(r.completedAt) : undefined,
+    userAdvice: r.userAdvice,
+    recruiterSummary: r.recruiterSummary,
+    adminNotes: r.adminNotes,
+    disclaimer: r.disclaimer,
+  };
 }
 
 export function toCvSuggestion(s: PbCvSuggestion): CvSuggestion {

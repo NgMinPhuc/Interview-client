@@ -93,6 +93,7 @@ export function createApi(config: ApiConfig): Api {
     admin: {
       ...admin,
       ...(ports.adminUsers === 'grpc' ? grpc.adminUsers : {}),
+      ...(ports.interview === 'grpc' ? grpc.adminSessions : {}),
       ...(ports.kb === 'grpc' ? grpc.kb : {}),
     },
   };
