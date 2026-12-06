@@ -1,5 +1,6 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
+import { Link } from 'react-router';
 import { describeError, type Role, type User, type UserStatus } from '../../api';
 import { useApi } from '../../api/ApiProvider';
 import { useAuth } from '../../auth';
@@ -143,6 +144,19 @@ export function UsersSection() {
         <time dateTime={row.createdAt} title={row.createdAt} className="whitespace-nowrap font-mono text-xs text-muted">
           {row.createdAt.slice(0, 10)}
         </time>
+      ),
+    },
+    {
+      key: 'sessions',
+      header: 'Sessions',
+      render: (row) => (
+        <Link
+          to={`/admin/sessions?userId=${encodeURIComponent(row.id)}`}
+          aria-label={`View sessions for ${row.email}`}
+          className="inline-flex items-center rounded-md border border-border bg-elevated px-2.5 py-1 font-sans text-[11px] font-medium text-fg transition-colors hover:border-accent hover:text-accent"
+        >
+          Sessions
+        </Link>
       ),
     },
   ];

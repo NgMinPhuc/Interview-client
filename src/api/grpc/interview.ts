@@ -7,10 +7,21 @@ import {
   type SubmitAnswerResponse,
 } from '../../gen/interview/interview_pb';
 import { ApiError } from '../errors';
-import type { InterviewApi } from '../ports';
+import type { AdminApi, InterviewApi } from '../ports';
 import type { Card, Session, SessionDetail, TurnEvent } from '../types';
 import { call } from './errors';
-import { toCard, toNextAction, toReport, toScorePercent, toSession, toSource } from './interviewMappers';
+import {
+  ADMIN_STATUS_TO_PROTO,
+  REPORT_VIEW_TO_PROTO,
+  toAdminReport,
+  toAdminSessionSummary,
+  toCard,
+  toNextAction,
+  toReport,
+  toScorePercent,
+  toSession,
+  toSource,
+} from './interviewMappers';
 import { nextPageToken, pageRequest, timestampToIso } from './mappers';
 
 const DEFAULT_PAGE_SIZE = 20;
@@ -226,6 +237,41 @@ export function createGrpcInterview(transport: Transport): InterviewApi {
         const res = await client.getReport({ sessionId }, { signal: opts?.signal });
         if (!res.report) throw new ApiError('NOT_FOUND', 'Report not available for this session.');
         return toReport(res.report);
+      }),
+  };
+}
+
+export type AdminSessionsApi = Pick<AdminApi, 'listUserSessions' | 'getAdminReport'>;
+
+/** Admin session & role-scoped report inspection: `interview.InterviewService` over gRPC-web. */
+export function createGrpcAdminSessions(transport: Transport): AdminSessionsApi {
+  const client: Client<typeof InterviewService> = createClient(InterviewService, transport);
+
+  return {
+    listUserSessions: (input, opts) =>
+      call(async () => {
+        const res = await client.adminListSessions(
+          {
+            userId: input.userId,
+            page: pageRequest(input.pageSize ?? DEFAULT_PAGE_SIZE, input.cursor ?? ''),
+            statusFilter: input.status ? ADMIN_STATUS_TO_PROTO[input.status] : undefined,
+          },
+          { signal: opts?.signal },
+        );
+        return {
+          items: res.sessions.map((s) => toAdminSessionSummary(s, input.userId)),
+          nextCursor: nextPageToken(res.page),
+        };
+      }),
+
+    getAdminReport: (input, opts) =>
+      call(async () => {
+        const res = await client.adminGetReport(
+          { sessionId: input.sessionId, view: REPORT_VIEW_TO_PROTO[input.view] },
+          { signal: opts?.signal },
+        );
+        if (!res.report) throw new ApiError('NOT_FOUND', 'Report not available for this session.');
+        return toAdminReport(res.report, res.view, input.view);
       }),
   };
 }

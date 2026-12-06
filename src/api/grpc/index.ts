@@ -3,7 +3,7 @@ import type { TokenStore } from '../tokenStore';
 import { createGrpcAdminUsers, type AdminUsersApi } from './admin';
 import { createGrpcAuth } from './auth';
 import { createGrpcCv } from './cv';
-import { createGrpcInterview } from './interview';
+import { createGrpcAdminSessions, createGrpcInterview, type AdminSessionsApi } from './interview';
 import { createGrpcAdminKb, type AdminKbApi } from './kb';
 import { createTransport } from './transport';
 
@@ -11,6 +11,7 @@ import { createTransport } from './transport';
 export interface GrpcApi {
   auth: AuthApi;
   adminUsers: AdminUsersApi;
+  adminSessions: AdminSessionsApi;
   interview: InterviewApi;
   cv: CvApi;
   kb: AdminKbApi;
@@ -21,6 +22,7 @@ export function createGrpcApi(baseUrl: string, tokens: TokenStore): GrpcApi {
   return {
     auth: createGrpcAuth(transport),
     adminUsers: createGrpcAdminUsers(transport),
+    adminSessions: createGrpcAdminSessions(transport),
     interview: createGrpcInterview(transport),
     cv: createGrpcCv(transport),
     kb: createGrpcAdminKb(transport),

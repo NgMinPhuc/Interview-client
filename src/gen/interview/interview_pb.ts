@@ -14,7 +14,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file interview/interview.proto.
  */
 export const file_interview_interview: GenFile = /*@__PURE__*/
-  fileDesc("ChlpbnRlcnZpZXcvaW50ZXJ2aWV3LnByb3RvEglpbnRlcnZpZXci1wEKDlF1ZXN0aW9uUHJvbXB0EhMKC3F1ZXN0aW9uX2lkGAEgASgJEhIKCnR1cm5faW5kZXgYAiABKAUSEAoIc2tpbGxfaWQYAyABKAkSEgoKc2tpbGxfbmFtZRgEIAEoCRIVCg1xdWVzdGlvbl90ZXh0GAUgASgJEisKDXBvbGljeV9hY3Rpb24YBiABKA4yFC5jb21tb24uUG9saWN5QWN0aW9uEiEKB3NvdXJjZXMYByADKAsyEC5jb21tb24uQ2h1bmtSZWYSDwoHY2FyZF9pZBgIIAEoCSL5AQoLVHVybkdyYWRpbmcSEgoKdHVybl9pbmRleBgBIAEoBRIQCghza2lsbF9pZBgCIAEoCRInCgdudWdnZXRzGAMgAygLMhYuY29tbW9uLk51Z2dldEV2aWRlbmNlEisKEXJldHJpZXZlZF9zb3VyY2VzGAQgAygLMhAuY29tbW9uLkNodW5rUmVmEikKDXVwZGF0ZWRfc2NvcmUYBSABKAsyEi5jb21tb24uU2tpbGxTY29yZRIrCg1ndWFyZF92ZXJkaWN0GAcgASgOMhQuY29tbW9uLkd1YXJkVmVyZGljdEoECAYQB1IQZmVlZGJhY2tfc3VtbWFyeSJxChFTa2lsbFNjb3JlU3VtbWFyeRIQCghza2lsbF9pZBgBIAEoCRISCgpza2lsbF9uYW1lGAIgASgJEiEKBXNjb3JlGAMgASgLMhIuY29tbW9uLlNraWxsU2NvcmUSEwoLdHVybnNfYXNrZWQYBCABKAUiowIKDlNlc3Npb25TdW1tYXJ5EhIKCnNlc3Npb25faWQYASABKAkSDQoFY3ZfaWQYAiABKAkSDQoFamRfaWQYAyABKAkSKAoMdGFyZ2V0X2xldmVsGAQgASgOMhIuY29tbW9uLlNraWxsTGV2ZWwSKAoGc3RhdHVzGAUgASgOMhguaW50ZXJ2aWV3LlNlc3Npb25TdGF0dXMSEgoKdHVybl9jb3VudBgGIAEoBRIVCg1vdmVyYWxsX3Njb3JlGAcgASgBEi4KCnN0YXJ0ZWRfYXQYCCABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEjAKDGNvbXBsZXRlZF9hdBgJIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXAi0AIKDVNlc3Npb25SZXBvcnQSEgoKc2Vzc2lvbl9pZBgBIAEoCRIoCgZzdGF0dXMYAiABKA4yGC5pbnRlcnZpZXcuU2Vzc2lvblN0YXR1cxIoCgx0YXJnZXRfbGV2ZWwYAyABKA4yEi5jb21tb24uU2tpbGxMZXZlbBIVCg1vdmVyYWxsX3Njb3JlGAQgASgBEiMKBnNraWxscxgGIAMoCzITLmNvbW1vbi5Ta2lsbFJlcG9ydBIqChBvdXRfb2Zfa2Jfc2tpbGxzGAcgAygLMhAuY29tbW9uLlNraWxsUmVmEi4KCnN0YXJ0ZWRfYXQYCCABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEjAKDGNvbXBsZXRlZF9hdBgJIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXBKBAgFEAZSB3N1bW1hcnkiWAoTU3RhcnRTZXNzaW9uUmVxdWVzdBINCgVjdl9pZBgBIAEoCRINCgVqZF9pZBgCIAEoCUoECAMQBEoECAQQBVIMdGFyZ2V0X2xldmVsUgltYXhfdHVybnMimQIKFFN0YXJ0U2Vzc2lvblJlc3BvbnNlEhIKCnNlc3Npb25faWQYASABKAkSKAoGc3RhdHVzGAIgASgOMhguaW50ZXJ2aWV3LlNlc3Npb25TdGF0dXMSMQoOZmlyc3RfcXVlc3Rpb24YAyABKAsyGS5pbnRlcnZpZXcuUXVlc3Rpb25Qcm9tcHQSNAoOaW5pdGlhbF9zY29yZXMYBCADKAsyHC5pbnRlcnZpZXcuU2tpbGxTY29yZVN1bW1hcnkSKgoQb3V0X29mX2tiX3NraWxscxgFIAMoCzIQLmNvbW1vbi5Ta2lsbFJlZhIuCgpzdGFydGVkX2F0GAYgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcCJSChNTdWJtaXRBbnN3ZXJSZXF1ZXN0EhIKCnNlc3Npb25faWQYASABKAkSEgoKcmVxdWVzdF9pZBgCIAEoCRITCgthbnN3ZXJfdGV4dBgDIAEoCSKmAgoUU3VibWl0QW5zd2VyUmVzcG9uc2USEgoKc2Vzc2lvbl9pZBgBIAEoCRIoCgZzdGF0dXMYAiABKA4yGC5pbnRlcnZpZXcuU2Vzc2lvblN0YXR1cxIrCg1ndWFyZF92ZXJkaWN0GAMgASgOMhQuY29tbW9uLkd1YXJkVmVyZGljdBInCgdncmFkaW5nGAQgASgLMhYuaW50ZXJ2aWV3LlR1cm5HcmFkaW5nEjAKDW5leHRfcXVlc3Rpb24YBSABKAsyGS5pbnRlcnZpZXcuUXVlc3Rpb25Qcm9tcHQSMgoMc2tpbGxfc2NvcmVzGAYgAygLMhwuaW50ZXJ2aWV3LlNraWxsU2NvcmVTdW1tYXJ5EhQKDGlzX2NvbXBsZXRlZBgHIAEoCCI3ChFFbmRTZXNzaW9uUmVxdWVzdBISCgpzZXNzaW9uX2lkGAEgASgJEg4KBnJlYXNvbhgCIAEoCSI+ChJFbmRTZXNzaW9uUmVzcG9uc2USKAoGcmVwb3J0GAEgASgLMhguaW50ZXJ2aWV3LlNlc3Npb25SZXBvcnQiJwoRR2V0U2Vzc2lvblJlcXVlc3QSEgoKc2Vzc2lvbl9pZBgBIAEoCSKlAwoSR2V0U2Vzc2lvblJlc3BvbnNlEhIKCnNlc3Npb25faWQYASABKAkSDQoFY3ZfaWQYAiABKAkSDQoFamRfaWQYAyABKAkSKAoMdGFyZ2V0X2xldmVsGAQgASgOMhIuY29tbW9uLlNraWxsTGV2ZWwSKAoGc3RhdHVzGAUgASgOMhguaW50ZXJ2aWV3LlNlc3Npb25TdGF0dXMSEgoKdHVybl9jb3VudBgGIAEoBRIzChBjdXJyZW50X3F1ZXN0aW9uGAcgASgLMhkuaW50ZXJ2aWV3LlF1ZXN0aW9uUHJvbXB0EjIKDHNraWxsX3Njb3JlcxgIIAMoCzIcLmludGVydmlldy5Ta2lsbFNjb3JlU3VtbWFyeRIqChBvdXRfb2Zfa2Jfc2tpbGxzGAkgAygLMhAuY29tbW9uLlNraWxsUmVmEi4KCnN0YXJ0ZWRfYXQYCiABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEjAKDGNvbXBsZXRlZF9hdBgLIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXAiJgoQR2V0UmVwb3J0UmVxdWVzdBISCgpzZXNzaW9uX2lkGAEgASgJIj0KEUdldFJlcG9ydFJlc3BvbnNlEigKBnJlcG9ydBgBIAEoCzIYLmludGVydmlldy5TZXNzaW9uUmVwb3J0IoABChNMaXN0U2Vzc2lvbnNSZXF1ZXN0EiEKBHBhZ2UYASABKAsyEy5jb21tb24uUGFnZVJlcXVlc3QSNAoNc3RhdHVzX2ZpbHRlchgCIAEoDjIYLmludGVydmlldy5TZXNzaW9uU3RhdHVzSACIAQFCEAoOX3N0YXR1c19maWx0ZXIiZwoUTGlzdFNlc3Npb25zUmVzcG9uc2USKwoIc2Vzc2lvbnMYASADKAsyGS5pbnRlcnZpZXcuU2Vzc2lvblN1bW1hcnkSIgoEcGFnZRgCIAEoCzIULmNvbW1vbi5QYWdlUmVzcG9uc2UiIwoQUHVyZ2VVc2VyUmVxdWVzdBIPCgd1c2VyX2lkGAEgASgJIlwKEVB1cmdlVXNlclJlc3BvbnNlEhgKEGRlbGV0ZWRfc2Vzc2lvbnMYASABKAUSLQoJcHVyZ2VkX2F0GAIgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcCpoCg1TZXNzaW9uU3RhdHVzEh4KGlNFU1NJT05fU1RBVFVTX1VOU1BFQ0lGSUVEEAASGQoVU0VTU0lPTl9TVEFUVVNfQUNUSVZFEAESHAoYU0VTU0lPTl9TVEFUVVNfQ09NUExFVEVEEAIyqwQKEEludGVydmlld1NlcnZpY2USTwoMU3RhcnRTZXNzaW9uEh4uaW50ZXJ2aWV3LlN0YXJ0U2Vzc2lvblJlcXVlc3QaHy5pbnRlcnZpZXcuU3RhcnRTZXNzaW9uUmVzcG9uc2USTwoMU3VibWl0QW5zd2VyEh4uaW50ZXJ2aWV3LlN1Ym1pdEFuc3dlclJlcXVlc3QaHy5pbnRlcnZpZXcuU3VibWl0QW5zd2VyUmVzcG9uc2USSQoKRW5kU2Vzc2lvbhIcLmludGVydmlldy5FbmRTZXNzaW9uUmVxdWVzdBodLmludGVydmlldy5FbmRTZXNzaW9uUmVzcG9uc2USSQoKR2V0U2Vzc2lvbhIcLmludGVydmlldy5HZXRTZXNzaW9uUmVxdWVzdBodLmludGVydmlldy5HZXRTZXNzaW9uUmVzcG9uc2USRgoJR2V0UmVwb3J0EhsuaW50ZXJ2aWV3LkdldFJlcG9ydFJlcXVlc3QaHC5pbnRlcnZpZXcuR2V0UmVwb3J0UmVzcG9uc2USTwoMTGlzdFNlc3Npb25zEh4uaW50ZXJ2aWV3Lkxpc3RTZXNzaW9uc1JlcXVlc3QaHy5pbnRlcnZpZXcuTGlzdFNlc3Npb25zUmVzcG9uc2USRgoJUHVyZ2VVc2VyEhsuaW50ZXJ2aWV3LlB1cmdlVXNlclJlcXVlc3QaHC5pbnRlcnZpZXcuUHVyZ2VVc2VyUmVzcG9uc2VCbgonY29tLm5nbWlucGh1Yy5pbnRlcnZpZXcucHJvdG8uaW50ZXJ2aWV3UAFaQWdpdGh1Yi5jb20vTmdNaW5QaHVjL0ludGVydmlldy1wcm90by9nZW4vZ28vaW50ZXJ2aWV3O2ludGVydmlld3BiYgZwcm90bzM", [file_common_common, file_google_protobuf_timestamp]);
+  fileDesc("ChlpbnRlcnZpZXcvaW50ZXJ2aWV3LnByb3RvEglpbnRlcnZpZXci1wEKDlF1ZXN0aW9uUHJvbXB0EhMKC3F1ZXN0aW9uX2lkGAEgASgJEhIKCnR1cm5faW5kZXgYAiABKAUSEAoIc2tpbGxfaWQYAyABKAkSEgoKc2tpbGxfbmFtZRgEIAEoCRIVCg1xdWVzdGlvbl90ZXh0GAUgASgJEisKDXBvbGljeV9hY3Rpb24YBiABKA4yFC5jb21tb24uUG9saWN5QWN0aW9uEiEKB3NvdXJjZXMYByADKAsyEC5jb21tb24uQ2h1bmtSZWYSDwoHY2FyZF9pZBgIIAEoCSL5AQoLVHVybkdyYWRpbmcSEgoKdHVybl9pbmRleBgBIAEoBRIQCghza2lsbF9pZBgCIAEoCRInCgdudWdnZXRzGAMgAygLMhYuY29tbW9uLk51Z2dldEV2aWRlbmNlEisKEXJldHJpZXZlZF9zb3VyY2VzGAQgAygLMhAuY29tbW9uLkNodW5rUmVmEikKDXVwZGF0ZWRfc2NvcmUYBSABKAsyEi5jb21tb24uU2tpbGxTY29yZRIrCg1ndWFyZF92ZXJkaWN0GAcgASgOMhQuY29tbW9uLkd1YXJkVmVyZGljdEoECAYQB1IQZmVlZGJhY2tfc3VtbWFyeSJxChFTa2lsbFNjb3JlU3VtbWFyeRIQCghza2lsbF9pZBgBIAEoCRISCgpza2lsbF9uYW1lGAIgASgJEiEKBXNjb3JlGAMgASgLMhIuY29tbW9uLlNraWxsU2NvcmUSEwoLdHVybnNfYXNrZWQYBCABKAUi/AIKDlNlc3Npb25TdW1tYXJ5EhIKCnNlc3Npb25faWQYASABKAkSDQoFY3ZfaWQYAiABKAkSDQoFamRfaWQYAyABKAkSKAoMdGFyZ2V0X2xldmVsGAQgASgOMhIuY29tbW9uLlNraWxsTGV2ZWwSKAoGc3RhdHVzGAUgASgOMhguaW50ZXJ2aWV3LlNlc3Npb25TdGF0dXMSEgoKdHVybl9jb3VudBgGIAEoBRIVCg1vdmVyYWxsX3Njb3JlGAcgASgBEi4KCnN0YXJ0ZWRfYXQYCCABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEjAKDGNvbXBsZXRlZF9hdBgJIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASEwoLdXNlcl9hZHZpY2UYCiABKAkSGQoRcmVjcnVpdGVyX3N1bW1hcnkYCyABKAkSEwoLYWRtaW5fbm90ZXMYDCABKAkSEgoKZGlzY2xhaW1lchgNIAEoCSKpAwoNU2Vzc2lvblJlcG9ydBISCgpzZXNzaW9uX2lkGAEgASgJEigKBnN0YXR1cxgCIAEoDjIYLmludGVydmlldy5TZXNzaW9uU3RhdHVzEigKDHRhcmdldF9sZXZlbBgDIAEoDjISLmNvbW1vbi5Ta2lsbExldmVsEhUKDW92ZXJhbGxfc2NvcmUYBCABKAESIwoGc2tpbGxzGAYgAygLMhMuY29tbW9uLlNraWxsUmVwb3J0EioKEG91dF9vZl9rYl9za2lsbHMYByADKAsyEC5jb21tb24uU2tpbGxSZWYSLgoKc3RhcnRlZF9hdBgIIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASMAoMY29tcGxldGVkX2F0GAkgASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBITCgt1c2VyX2FkdmljZRgKIAEoCRIZChFyZWNydWl0ZXJfc3VtbWFyeRgLIAEoCRITCgthZG1pbl9ub3RlcxgMIAEoCRISCgpkaXNjbGFpbWVyGA0gASgJSgQIBRAGUgdzdW1tYXJ5IlgKE1N0YXJ0U2Vzc2lvblJlcXVlc3QSDQoFY3ZfaWQYASABKAkSDQoFamRfaWQYAiABKAlKBAgDEARKBAgEEAVSDHRhcmdldF9sZXZlbFIJbWF4X3R1cm5zIpkCChRTdGFydFNlc3Npb25SZXNwb25zZRISCgpzZXNzaW9uX2lkGAEgASgJEigKBnN0YXR1cxgCIAEoDjIYLmludGVydmlldy5TZXNzaW9uU3RhdHVzEjEKDmZpcnN0X3F1ZXN0aW9uGAMgASgLMhkuaW50ZXJ2aWV3LlF1ZXN0aW9uUHJvbXB0EjQKDmluaXRpYWxfc2NvcmVzGAQgAygLMhwuaW50ZXJ2aWV3LlNraWxsU2NvcmVTdW1tYXJ5EioKEG91dF9vZl9rYl9za2lsbHMYBSADKAsyEC5jb21tb24uU2tpbGxSZWYSLgoKc3RhcnRlZF9hdBgGIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXAiUgoTU3VibWl0QW5zd2VyUmVxdWVzdBISCgpzZXNzaW9uX2lkGAEgASgJEhIKCnJlcXVlc3RfaWQYAiABKAkSEwoLYW5zd2VyX3RleHQYAyABKAkipgIKFFN1Ym1pdEFuc3dlclJlc3BvbnNlEhIKCnNlc3Npb25faWQYASABKAkSKAoGc3RhdHVzGAIgASgOMhguaW50ZXJ2aWV3LlNlc3Npb25TdGF0dXMSKwoNZ3VhcmRfdmVyZGljdBgDIAEoDjIULmNvbW1vbi5HdWFyZFZlcmRpY3QSJwoHZ3JhZGluZxgEIAEoCzIWLmludGVydmlldy5UdXJuR3JhZGluZxIwCg1uZXh0X3F1ZXN0aW9uGAUgASgLMhkuaW50ZXJ2aWV3LlF1ZXN0aW9uUHJvbXB0EjIKDHNraWxsX3Njb3JlcxgGIAMoCzIcLmludGVydmlldy5Ta2lsbFNjb3JlU3VtbWFyeRIUCgxpc19jb21wbGV0ZWQYByABKAgiNwoRRW5kU2Vzc2lvblJlcXVlc3QSEgoKc2Vzc2lvbl9pZBgBIAEoCRIOCgZyZWFzb24YAiABKAkiPgoSRW5kU2Vzc2lvblJlc3BvbnNlEigKBnJlcG9ydBgBIAEoCzIYLmludGVydmlldy5TZXNzaW9uUmVwb3J0IicKEUdldFNlc3Npb25SZXF1ZXN0EhIKCnNlc3Npb25faWQYASABKAkipQMKEkdldFNlc3Npb25SZXNwb25zZRISCgpzZXNzaW9uX2lkGAEgASgJEg0KBWN2X2lkGAIgASgJEg0KBWpkX2lkGAMgASgJEigKDHRhcmdldF9sZXZlbBgEIAEoDjISLmNvbW1vbi5Ta2lsbExldmVsEigKBnN0YXR1cxgFIAEoDjIYLmludGVydmlldy5TZXNzaW9uU3RhdHVzEhIKCnR1cm5fY291bnQYBiABKAUSMwoQY3VycmVudF9xdWVzdGlvbhgHIAEoCzIZLmludGVydmlldy5RdWVzdGlvblByb21wdBIyCgxza2lsbF9zY29yZXMYCCADKAsyHC5pbnRlcnZpZXcuU2tpbGxTY29yZVN1bW1hcnkSKgoQb3V0X29mX2tiX3NraWxscxgJIAMoCzIQLmNvbW1vbi5Ta2lsbFJlZhIuCgpzdGFydGVkX2F0GAogASgLMhouZ29vZ2xlLnByb3RvYnVmLlRpbWVzdGFtcBIwCgxjb21wbGV0ZWRfYXQYCyABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wIiYKEEdldFJlcG9ydFJlcXVlc3QSEgoKc2Vzc2lvbl9pZBgBIAEoCSI9ChFHZXRSZXBvcnRSZXNwb25zZRIoCgZyZXBvcnQYASABKAsyGC5pbnRlcnZpZXcuU2Vzc2lvblJlcG9ydCKAAQoTTGlzdFNlc3Npb25zUmVxdWVzdBIhCgRwYWdlGAEgASgLMhMuY29tbW9uLlBhZ2VSZXF1ZXN0EjQKDXN0YXR1c19maWx0ZXIYAiABKA4yGC5pbnRlcnZpZXcuU2Vzc2lvblN0YXR1c0gAiAEBQhAKDl9zdGF0dXNfZmlsdGVyImcKFExpc3RTZXNzaW9uc1Jlc3BvbnNlEisKCHNlc3Npb25zGAEgAygLMhkuaW50ZXJ2aWV3LlNlc3Npb25TdW1tYXJ5EiIKBHBhZ2UYAiABKAsyFC5jb21tb24uUGFnZVJlc3BvbnNlIiMKEFB1cmdlVXNlclJlcXVlc3QSDwoHdXNlcl9pZBgBIAEoCSJcChFQdXJnZVVzZXJSZXNwb25zZRIYChBkZWxldGVkX3Nlc3Npb25zGAEgASgFEi0KCXB1cmdlZF9hdBgCIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXAilgEKGEFkbWluTGlzdFNlc3Npb25zUmVxdWVzdBIPCgd1c2VyX2lkGAEgASgJEiEKBHBhZ2UYAiABKAsyEy5jb21tb24uUGFnZVJlcXVlc3QSNAoNc3RhdHVzX2ZpbHRlchgDIAEoDjIYLmludGVydmlldy5TZXNzaW9uU3RhdHVzSACIAQFCEAoOX3N0YXR1c19maWx0ZXIibAoZQWRtaW5MaXN0U2Vzc2lvbnNSZXNwb25zZRIrCghzZXNzaW9ucxgBIAMoCzIZLmludGVydmlldy5TZXNzaW9uU3VtbWFyeRIiCgRwYWdlGAIgASgLMhQuY29tbW9uLlBhZ2VSZXNwb25zZSJQChVBZG1pbkdldFJlcG9ydFJlcXVlc3QSEgoKc2Vzc2lvbl9pZBgBIAEoCRIjCgR2aWV3GAIgASgOMhUuaW50ZXJ2aWV3LlJlcG9ydFZpZXciZwoWQWRtaW5HZXRSZXBvcnRSZXNwb25zZRIoCgZyZXBvcnQYASABKAsyGC5pbnRlcnZpZXcuU2Vzc2lvblJlcG9ydBIjCgR2aWV3GAIgASgOMhUuaW50ZXJ2aWV3LlJlcG9ydFZpZXcqaAoNU2Vzc2lvblN0YXR1cxIeChpTRVNTSU9OX1NUQVRVU19VTlNQRUNJRklFRBAAEhkKFVNFU1NJT05fU1RBVFVTX0FDVElWRRABEhwKGFNFU1NJT05fU1RBVFVTX0NPTVBMRVRFRBACKnEKClJlcG9ydFZpZXcSGwoXUkVQT1JUX1ZJRVdfVU5TUEVDSUZJRUQQABIUChBSRVBPUlRfVklFV19VU0VSEAESFQoRUkVQT1JUX1ZJRVdfQURNSU4QAhIZChVSRVBPUlRfVklFV19SRUNSVUlURVIQAzLiBQoQSW50ZXJ2aWV3U2VydmljZRJPCgxTdGFydFNlc3Npb24SHi5pbnRlcnZpZXcuU3RhcnRTZXNzaW9uUmVxdWVzdBofLmludGVydmlldy5TdGFydFNlc3Npb25SZXNwb25zZRJPCgxTdWJtaXRBbnN3ZXISHi5pbnRlcnZpZXcuU3VibWl0QW5zd2VyUmVxdWVzdBofLmludGVydmlldy5TdWJtaXRBbnN3ZXJSZXNwb25zZRJJCgpFbmRTZXNzaW9uEhwuaW50ZXJ2aWV3LkVuZFNlc3Npb25SZXF1ZXN0Gh0uaW50ZXJ2aWV3LkVuZFNlc3Npb25SZXNwb25zZRJJCgpHZXRTZXNzaW9uEhwuaW50ZXJ2aWV3LkdldFNlc3Npb25SZXF1ZXN0Gh0uaW50ZXJ2aWV3LkdldFNlc3Npb25SZXNwb25zZRJGCglHZXRSZXBvcnQSGy5pbnRlcnZpZXcuR2V0UmVwb3J0UmVxdWVzdBocLmludGVydmlldy5HZXRSZXBvcnRSZXNwb25zZRJPCgxMaXN0U2Vzc2lvbnMSHi5pbnRlcnZpZXcuTGlzdFNlc3Npb25zUmVxdWVzdBofLmludGVydmlldy5MaXN0U2Vzc2lvbnNSZXNwb25zZRJGCglQdXJnZVVzZXISGy5pbnRlcnZpZXcuUHVyZ2VVc2VyUmVxdWVzdBocLmludGVydmlldy5QdXJnZVVzZXJSZXNwb25zZRJeChFBZG1pbkxpc3RTZXNzaW9ucxIjLmludGVydmlldy5BZG1pbkxpc3RTZXNzaW9uc1JlcXVlc3QaJC5pbnRlcnZpZXcuQWRtaW5MaXN0U2Vzc2lvbnNSZXNwb25zZRJVCg5BZG1pbkdldFJlcG9ydBIgLmludGVydmlldy5BZG1pbkdldFJlcG9ydFJlcXVlc3QaIS5pbnRlcnZpZXcuQWRtaW5HZXRSZXBvcnRSZXNwb25zZUJuCidjb20ubmdtaW5waHVjLmludGVydmlldy5wcm90by5pbnRlcnZpZXdQAVpBZ2l0aHViLmNvbS9OZ01pblBodWMvSW50ZXJ2aWV3LXByb3RvL2dlbi9nby9pbnRlcnZpZXc7aW50ZXJ2aWV3cGJiBnByb3RvMw", [file_common_common, file_google_protobuf_timestamp]);
 
 /**
  * QuestionPrompt represents a grounded interview question presented to the candidate.
@@ -198,6 +198,26 @@ export type SessionSummary = Message<"interview.SessionSummary"> & {
    * @generated from field: google.protobuf.Timestamp completed_at = 9;
    */
   completedAt?: Timestamp | undefined;
+
+  /**
+   * @generated from field: string user_advice = 10;
+   */
+  userAdvice: string;
+
+  /**
+   * @generated from field: string recruiter_summary = 11;
+   */
+  recruiterSummary: string;
+
+  /**
+   * @generated from field: string admin_notes = 12;
+   */
+  adminNotes: string;
+
+  /**
+   * @generated from field: string disclaimer = 13;
+   */
+  disclaimer: string;
 };
 
 /**
@@ -252,6 +272,26 @@ export type SessionReport = Message<"interview.SessionReport"> & {
    * @generated from field: google.protobuf.Timestamp completed_at = 9;
    */
   completedAt?: Timestamp | undefined;
+
+  /**
+   * @generated from field: string user_advice = 10;
+   */
+  userAdvice: string;
+
+  /**
+   * @generated from field: string recruiter_summary = 11;
+   */
+  recruiterSummary: string;
+
+  /**
+   * @generated from field: string admin_notes = 12;
+   */
+  adminNotes: string;
+
+  /**
+   * @generated from field: string disclaimer = 13;
+   */
+  disclaimer: string;
 };
 
 /**
@@ -644,6 +684,99 @@ export const PurgeUserResponseSchema: GenMessage<PurgeUserResponse> = /*@__PURE_
   messageDesc(file_interview_interview, 18);
 
 /**
+ * @generated from message interview.AdminListSessionsRequest
+ */
+export type AdminListSessionsRequest = Message<"interview.AdminListSessionsRequest"> & {
+  /**
+   * @generated from field: string user_id = 1;
+   */
+  userId: string;
+
+  /**
+   * @generated from field: common.PageRequest page = 2;
+   */
+  page?: PageRequest | undefined;
+
+  /**
+   * @generated from field: optional interview.SessionStatus status_filter = 3;
+   */
+  statusFilter?: SessionStatus | undefined;
+};
+
+/**
+ * Describes the message interview.AdminListSessionsRequest.
+ * Use `create(AdminListSessionsRequestSchema)` to create a new message.
+ */
+export const AdminListSessionsRequestSchema: GenMessage<AdminListSessionsRequest> = /*@__PURE__*/
+  messageDesc(file_interview_interview, 19);
+
+/**
+ * @generated from message interview.AdminListSessionsResponse
+ */
+export type AdminListSessionsResponse = Message<"interview.AdminListSessionsResponse"> & {
+  /**
+   * @generated from field: repeated interview.SessionSummary sessions = 1;
+   */
+  sessions: SessionSummary[];
+
+  /**
+   * @generated from field: common.PageResponse page = 2;
+   */
+  page?: PageResponse | undefined;
+};
+
+/**
+ * Describes the message interview.AdminListSessionsResponse.
+ * Use `create(AdminListSessionsResponseSchema)` to create a new message.
+ */
+export const AdminListSessionsResponseSchema: GenMessage<AdminListSessionsResponse> = /*@__PURE__*/
+  messageDesc(file_interview_interview, 20);
+
+/**
+ * @generated from message interview.AdminGetReportRequest
+ */
+export type AdminGetReportRequest = Message<"interview.AdminGetReportRequest"> & {
+  /**
+   * @generated from field: string session_id = 1;
+   */
+  sessionId: string;
+
+  /**
+   * @generated from field: interview.ReportView view = 2;
+   */
+  view: ReportView;
+};
+
+/**
+ * Describes the message interview.AdminGetReportRequest.
+ * Use `create(AdminGetReportRequestSchema)` to create a new message.
+ */
+export const AdminGetReportRequestSchema: GenMessage<AdminGetReportRequest> = /*@__PURE__*/
+  messageDesc(file_interview_interview, 21);
+
+/**
+ * @generated from message interview.AdminGetReportResponse
+ */
+export type AdminGetReportResponse = Message<"interview.AdminGetReportResponse"> & {
+  /**
+   * @generated from field: interview.SessionReport report = 1;
+   */
+  report?: SessionReport | undefined;
+
+  /**
+   * @generated from field: interview.ReportView view = 2;
+   */
+  view: ReportView;
+};
+
+/**
+ * Describes the message interview.AdminGetReportResponse.
+ * Use `create(AdminGetReportResponseSchema)` to create a new message.
+ */
+export const AdminGetReportResponseSchema: GenMessage<AdminGetReportResponse> = /*@__PURE__*/
+  messageDesc(file_interview_interview, 22);
+
+/**
  * SessionStatus indicates whether an interview session is in progress or finished.
  *
  * @generated from enum interview.SessionStatus
@@ -670,6 +803,39 @@ export enum SessionStatus {
  */
 export const SessionStatusSchema: GenEnum<SessionStatus> = /*@__PURE__*/
   enumDesc(file_interview_interview, 0);
+
+/**
+ * ReportView selects the role-scoped projection of a SessionReport.
+ *
+ * @generated from enum interview.ReportView
+ */
+export enum ReportView {
+  /**
+   * @generated from enum value: REPORT_VIEW_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * @generated from enum value: REPORT_VIEW_USER = 1;
+   */
+  USER = 1,
+
+  /**
+   * @generated from enum value: REPORT_VIEW_ADMIN = 2;
+   */
+  ADMIN = 2,
+
+  /**
+   * @generated from enum value: REPORT_VIEW_RECRUITER = 3;
+   */
+  RECRUITER = 3,
+}
+
+/**
+ * Describes the enum interview.ReportView.
+ */
+export const ReportViewSchema: GenEnum<ReportView> = /*@__PURE__*/
+  enumDesc(file_interview_interview, 1);
 
 /**
  * InterviewService orchestrates adaptive technical interview sessions and reporting.
@@ -746,6 +912,26 @@ export const InterviewService: GenService<{
     methodKind: "unary";
     input: typeof PurgeUserRequestSchema;
     output: typeof PurgeUserResponseSchema;
+  },
+  /**
+   * AdminListSessions returns a paginated list of interview sessions for a given user (ADMIN role only).
+   *
+   * @generated from rpc interview.InterviewService.AdminListSessions
+   */
+  adminListSessions: {
+    methodKind: "unary";
+    input: typeof AdminListSessionsRequestSchema;
+    output: typeof AdminListSessionsResponseSchema;
+  },
+  /**
+   * AdminGetReport retrieves a role-scoped view of a session report and records an audit log entry (ADMIN role only).
+   *
+   * @generated from rpc interview.InterviewService.AdminGetReport
+   */
+  adminGetReport: {
+    methodKind: "unary";
+    input: typeof AdminGetReportRequestSchema;
+    output: typeof AdminGetReportResponseSchema;
   },
 }> = /*@__PURE__*/
   serviceDesc(file_interview_interview, 0);
