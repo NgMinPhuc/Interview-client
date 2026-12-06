@@ -1,5 +1,5 @@
 import { useId, useMemo, useState } from 'react';
-import { Badge, Button, TerminalWindow, type BadgeTone } from '../../ui';
+import { Badge, Button, Panel, type BadgeTone } from '../../ui';
 
 type PolicyDecision = 'ADVANCE' | 'PROBE' | 'DIAGNOSE' | 'SWITCH';
 
@@ -281,7 +281,7 @@ export function SandboxPage() {
       </div>
 
       {/* Beta-Policy & Rerank Threshold Simulator */}
-      <TerminalWindow
+      <Panel
         title="Beta-Policy & Rerank Threshold Simulator"
         as="h2"
         actions={<span className="font-mono text-xs text-muted">f(x) ∝ x^(α&apos;-1)(1-x)^(β&apos;-1)</span>}
@@ -412,10 +412,10 @@ export function SandboxPage() {
             </div>
           </div>
         </div>
-      </TerminalWindow>
+      </Panel>
 
       {/* System Feature Flags & Guardrail Controls */}
-      <TerminalWindow
+      <Panel
         title="System Feature Flags & Guardrail Controls"
         as="h2"
         actions={
@@ -464,7 +464,7 @@ export function SandboxPage() {
             );
           })}
         </ul>
-      </TerminalWindow>
+      </Panel>
     </div>
   );
 }

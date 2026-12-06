@@ -3,12 +3,12 @@ import { useState, type FormEvent } from 'react';
 import { describeError, type BuildJob } from '../../api';
 import { useApi } from '../../api/ApiProvider';
 import {
-  AsciiSpinner,
+  Spinner,
   Badge,
   Button,
   DataTable,
   ErrorBox,
-  TerminalWindow,
+  Panel,
   TextField,
   type BadgeTone,
   type Column,
@@ -138,7 +138,7 @@ export function BuildJobsPanel() {
   ];
 
   return (
-    <TerminalWindow title="Build Jobs" as="h2">
+    <Panel title="Build Jobs" as="h2">
       <div className="space-y-4">
         <form onSubmit={handleSubmit} className="flex flex-col gap-3 sm:flex-row sm:items-end">
           <div className="flex-1 sm:max-w-md">
@@ -163,7 +163,7 @@ export function BuildJobsPanel() {
         {startMutation.error ? <ErrorBox title="Start failed" message={describeError(startMutation.error)} /> : null}
 
         {jobsQuery.isPending ? (
-          <AsciiSpinner label="Loading build jobs" />
+          <Spinner label="Loading build jobs" />
         ) : jobsQuery.error ? (
           <ErrorBox message={describeError(jobsQuery.error)} onRetry={() => void jobsQuery.refetch()} />
         ) : (
@@ -176,6 +176,6 @@ export function BuildJobsPanel() {
           />
         )}
       </div>
-    </TerminalWindow>
+    </Panel>
   );
 }

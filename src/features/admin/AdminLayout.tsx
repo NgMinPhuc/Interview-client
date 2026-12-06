@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Link, NavLink, Outlet, useLocation } from 'react-router';
 import { useAuth } from '../../auth';
 import { Badge, Button } from '../../ui';
+import { AdminAssistantDrawer } from './AdminAssistantDrawer';
 
 interface NavItem {
   to: string;
@@ -49,28 +50,14 @@ const NAV_ITEMS: NavItem[] = [
   },
 ];
 
-function PixelLogo() {
+function BrandMark() {
   return (
-    <svg
-      width="18"
-      height="18"
-      viewBox="0 0 16 16"
-      fill="none"
+    <span
       aria-hidden="true"
-      shapeRendering="crispEdges"
-      className="shrink-0"
+      className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-accent/40 bg-accent/15 font-sans text-xs font-bold text-accent"
     >
-      <rect x="0" y="0" width="16" height="16" fill="#1e2129" />
-      <rect x="0" y="0" width="16" height="2" fill="#464c5e" />
-      <rect x="0" y="14" width="16" height="2" fill="#464c5e" />
-      <rect x="0" y="0" width="2" height="16" fill="#464c5e" />
-      <rect x="14" y="0" width="2" height="16" fill="#464c5e" />
-      <rect x="3" y="4" width="2" height="8" fill="#f3f4f6" />
-      <rect x="5" y="6" width="2" height="2" fill="#fbbf24" />
-      <rect x="7" y="8" width="2" height="2" fill="#fbbf24" />
-      <rect x="9" y="6" width="2" height="2" fill="#fbbf24" />
-      <rect x="11" y="4" width="2" height="8" fill="#f3f4f6" />
-    </svg>
+      M
+    </span>
   );
 }
 
@@ -80,11 +67,13 @@ function resolveSection(pathname: string): NavItem {
   return match ?? NAV_ITEMS[0]!;
 }
 
-/** Dedicated Admin Console shell with left navigation sidebar and section header. */
+/** Dedicated Admin Console shell with responsive sidebar, section header, and future Assistant preview. */
 export function AdminLayout() {
   const { user, logout } = useAuth();
   const { pathname } = useLocation();
   const [loggingOut, setLoggingOut] = useState(false);
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [assistantOpen, setAssistantOpen] = useState(false);
 
   const currentSection = resolveSection(pathname);
 
@@ -97,103 +86,157 @@ export function AdminLayout() {
     }
   }
 
+  const sidebarContent = (
+    <>
+      <div className="flex items-center justify-between gap-2 border-b border-border px-4 py-4">
+        <div className="flex items-center gap-2.5">
+          <BrandMark />
+          <div className="min-w-0">
+            <span className="block font-sans text-sm font-semibold tracking-tight text-fg">MockTerm</span>
+            <span className="block font-sans text-[11px] uppercase tracking-wider text-muted">ADMIN CONSOLE</span>
+          </div>
+        </div>
+        <Badge tone="accent">ADMIN</Badge>
+      </div>
+
+      <nav aria-label="Admin navigation" className="flex-1 space-y-1 p-3">
+        {NAV_ITEMS.map((item) => (
+          <NavLink
+            key={item.to}
+            to={item.to}
+            end={item.end}
+            onClick={() => setMobileNavOpen(false)}
+            className={({ isActive }) =>
+              `flex items-center gap-2.5 rounded-lg px-3 py-2 font-sans text-sm transition-colors ${
+                isActive
+                  ? 'bg-accent/15 font-semibold text-fg'
+                  : 'font-medium text-muted hover:bg-elevated/70 hover:text-fg'
+              }`
+            }
+          >
+            {({ isActive }) => (
+              <>
+                <span
+                  aria-hidden="true"
+                  className={`h-1.5 w-1.5 shrink-0 rounded-full transition-colors ${
+                    isActive ? 'bg-accent' : 'bg-border-strong'
+                  }`}
+                />
+                <span>{item.label}</span>
+              </>
+            )}
+          </NavLink>
+        ))}
+      </nav>
+
+      <div className="space-y-3 border-t border-border bg-bg/40 p-4">
+        <div className="min-w-0 space-y-0.5">
+          {user?.fullName ? (
+            <p className="m-0 truncate font-sans text-sm font-medium text-fg">{user.fullName}</p>
+          ) : null}
+          {user?.email ? (
+            <p className="m-0 truncate font-sans text-xs text-muted">{user.email}</p>
+          ) : null}
+        </div>
+
+        <div className="space-y-2">
+          <Link
+            to="/app"
+            className="flex w-full items-center justify-center rounded-md border border-border bg-elevated px-3 py-2 font-sans text-xs font-medium text-fg transition-colors hover:border-border-strong hover:bg-surface px-btn-press"
+          >
+            Switch to Candidate App
+          </Link>
+          <Button
+            variant="ghost"
+            className="w-full justify-center py-2 text-xs"
+            loading={loggingOut}
+            onClick={() => void handleLogout()}
+          >
+            Sign out
+          </Button>
+        </div>
+      </div>
+    </>
+  );
+
   return (
-    <div className="flex min-h-dvh bg-bg font-sans text-fg">
+    <div className="admin-shell flex min-h-dvh bg-bg font-sans text-fg">
+      {/* Desktop sidebar */}
       <aside
         aria-label="Admin sidebar"
-        className="flex w-64 shrink-0 flex-col border-r-2 border-border bg-surface"
+        className="hidden w-64 shrink-0 flex-col border-r border-border bg-surface lg:flex"
       >
-        <div aria-hidden="true" className="h-1 shrink-0 bg-warn" />
-
-        <div className="space-y-2.5 border-b-2 border-border px-4 py-4">
-          <div className="flex items-center gap-2.5">
-            <PixelLogo />
-            <span className="font-sans text-sm font-bold tracking-tight text-fg">MockTerm</span>
-          </div>
-          <div>
-            <Badge tone="warn">ADMIN CONSOLE</Badge>
-          </div>
-        </div>
-
-        <nav aria-label="Admin navigation" className="flex-1 space-y-1 p-3">
-          {NAV_ITEMS.map((item) => (
-            <NavLink
-              key={item.to}
-              to={item.to}
-              end={item.end}
-              className={({ isActive }) =>
-                `flex items-center gap-2.5 border-l-2 px-3 py-2 font-sans text-sm transition-colors ${
-                  isActive
-                    ? 'border-warn bg-elevated font-semibold text-fg'
-                    : 'border-transparent font-medium text-muted hover:bg-elevated/50 hover:text-fg'
-                }`
-              }
-            >
-              {({ isActive }) => (
-                <>
-                  <span
-                    aria-hidden="true"
-                    className={`h-1.5 w-1.5 shrink-0 ${isActive ? 'bg-warn' : 'bg-border-strong'}`}
-                  />
-                  <span>{item.label}</span>
-                </>
-              )}
-            </NavLink>
-          ))}
-        </nav>
-
-        <div className="space-y-3 border-t-2 border-border bg-bg/40 p-4">
-          <div className="min-w-0 space-y-0.5">
-            {user?.fullName ? (
-              <p className="m-0 truncate font-sans text-sm font-medium text-fg">{user.fullName}</p>
-            ) : null}
-            {user?.email ? (
-              <p className="m-0 truncate font-sans text-xs text-muted">{user.email}</p>
-            ) : null}
-          </div>
-
-          <div className="space-y-2">
-            <Link
-              to="/app"
-              className="flex w-full items-center justify-center border-2 border-border bg-elevated px-3 py-2 font-sans text-xs font-medium text-fg transition-colors hover:border-border-strong hover:bg-surface px-btn-press"
-            >
-              Switch to Candidate App
-            </Link>
-            <Button
-              variant="ghost"
-              className="w-full justify-center py-2 text-xs"
-              loading={loggingOut}
-              onClick={() => void handleLogout()}
-            >
-              Sign out
-            </Button>
-          </div>
-        </div>
+        {sidebarContent}
       </aside>
 
-      <div className="px-grid-bg flex min-w-0 flex-1 flex-col">
-        <header className="border-b-2 border-border bg-surface/95 px-6 py-4">
-          <div className="mx-auto max-w-6xl">
-            <nav aria-label="Breadcrumb" className="mb-1 flex items-center gap-1.5 font-sans text-xs text-muted">
-              <Link to="/admin" className="text-muted transition-colors hover:text-fg">
-                Admin
-              </Link>
-              <span aria-hidden="true">/</span>
-              <span aria-current="page" className="font-medium text-fg">
-                {currentSection.label}
-              </span>
-            </nav>
-            <h1 className="m-0 font-sans text-xl font-semibold tracking-tight text-fg">{currentSection.label}</h1>
-            <p className="m-0 mt-0.5 font-sans text-xs text-muted">{currentSection.description}</p>
+      {/* Mobile sidebar drawer */}
+      {mobileNavOpen ? (
+        <div
+          className="fixed inset-0 z-40 flex bg-black/50 lg:hidden"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setMobileNavOpen(false);
+          }}
+        >
+          <aside
+            aria-label="Mobile admin sidebar"
+            className="adm-rise flex w-64 max-w-[82vw] flex-col border-r border-border bg-surface shadow-xl"
+          >
+            {sidebarContent}
+          </aside>
+        </div>
+      ) : null}
+
+      <div className="flex min-w-0 flex-1 flex-col">
+        <header className="sticky top-0 z-20 border-b border-border bg-surface/90 px-4 py-4 backdrop-blur-sm sm:px-6">
+          <div className="mx-auto flex max-w-6xl items-start justify-between gap-4">
+            <div className="flex min-w-0 items-start gap-3">
+              <button
+                type="button"
+                aria-label="Toggle navigation menu"
+                aria-expanded={mobileNavOpen}
+                onClick={() => setMobileNavOpen((v) => !v)}
+                className="mt-0.5 inline-flex h-8 w-8 shrink-0 items-center justify-center border border-border bg-elevated text-fg lg:hidden"
+              >
+                <span aria-hidden="true" className="text-sm leading-none">
+                  ☰
+                </span>
+              </button>
+              <div className="min-w-0">
+                <nav aria-label="Breadcrumb" className="mb-1 flex items-center gap-1.5 font-sans text-xs text-muted">
+                  <Link to="/admin" className="text-muted transition-colors hover:text-fg">
+                    Admin
+                  </Link>
+                  <span aria-hidden="true">/</span>
+                  <span aria-current="page" className="font-medium text-fg">
+                    {currentSection.label}
+                  </span>
+                </nav>
+                <h1 className="m-0 font-sans text-xl font-semibold tracking-tight text-fg">
+                  {currentSection.label}
+                </h1>
+                <p className="m-0 mt-0.5 font-sans text-xs text-muted">{currentSection.description}</p>
+              </div>
+            </div>
+
+            <Button
+              variant="ghost"
+              className="shrink-0 gap-2 px-3 py-1.5 text-xs"
+              onClick={() => setAssistantOpen(true)}
+            >
+              <span>Admin Assistant</span>
+              <Badge tone="warn">Sắp có</Badge>
+            </Button>
           </div>
         </header>
 
-        <main className="flex-1 px-6 py-6">
-          <div className="mx-auto max-w-6xl space-y-6">
+        <main className="flex-1 px-4 py-6 sm:px-6">
+          <div key={pathname} className="adm-rise mx-auto max-w-6xl space-y-6">
             <Outlet />
           </div>
         </main>
       </div>
+
+      <AdminAssistantDrawer open={assistantOpen} onClose={() => setAssistantOpen(false)} />
     </div>
   );
 }

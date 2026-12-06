@@ -317,4 +317,20 @@ describe('AdminPage', () => {
     await user.click(screen.getByRole('button', { name: 'Reset defaults' }));
     expect(strictSwitch).toHaveAttribute('aria-checked', 'false');
   });
+
+  it('opens future-feature Admin Assistant drawer with disabled controls and closes on button click', async () => {
+    const user = userEvent.setup();
+    await renderAdmin({ route: '/admin' });
+
+    const trigger = await screen.findByRole('button', { name: /Admin Assistant/ });
+    await user.click(trigger);
+
+    const dialog = screen.getByRole('dialog', { name: 'Admin Assistant' });
+    expect(within(dialog).getByText('Sắp có')).toBeInTheDocument();
+    expect(within(dialog).getByLabelText('Admin assistant message')).toBeDisabled();
+    expect(within(dialog).getByRole('button', { name: 'Send' })).toBeDisabled();
+
+    await user.click(within(dialog).getByRole('button', { name: 'Close assistant' }));
+    expect(screen.queryByRole('dialog', { name: 'Admin Assistant' })).not.toBeInTheDocument();
+  });
 });

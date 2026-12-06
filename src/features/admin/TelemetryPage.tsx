@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Badge, Button, EmptyState, TerminalWindow, type BadgeTone } from '../../ui';
+import { Badge, Button, EmptyState, Panel, type BadgeTone } from '../../ui';
 
 interface FunnelStage {
   id: string;
@@ -163,7 +163,7 @@ function LatencyBreakdownChart() {
   const barMaxW = 340;
 
   return (
-    <TerminalWindow
+    <Panel
       title="LLM & Retrieval Latency / Cost Breakdown"
       as="h2"
       actions={<span className="font-mono text-xs text-muted">Avg ms · Compute share</span>}
@@ -231,7 +231,7 @@ function LatencyBreakdownChart() {
           </div>
         </div>
       </div>
-    </TerminalWindow>
+    </Panel>
   );
 }
 
@@ -256,7 +256,7 @@ export function TelemetryPage() {
       </div>
 
       {/* Corrective RAG Card Funnel */}
-      <TerminalWindow
+      <Panel
         title="Corrective RAG Card Funnel"
         as="h2"
         actions={<span className="font-mono text-xs text-green">77.5% net publish yield</span>}
@@ -292,13 +292,13 @@ export function TelemetryPage() {
             </div>
           ))}
         </div>
-      </TerminalWindow>
+      </Panel>
 
       {/* Latency & Cost Breakdown */}
       <LatencyBreakdownChart />
 
       {/* Guardrail Audit Feed */}
-      <TerminalWindow
+      <Panel
         title="Guardrail Audit Feed"
         as="h2"
         actions={
@@ -367,7 +367,7 @@ export function TelemetryPage() {
             </ul>
           )}
         </div>
-      </TerminalWindow>
+      </Panel>
     </div>
   );
 }

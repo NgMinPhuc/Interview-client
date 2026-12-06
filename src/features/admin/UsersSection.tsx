@@ -4,12 +4,12 @@ import { describeError, type Role, type User, type UserStatus } from '../../api'
 import { useApi } from '../../api/ApiProvider';
 import { useAuth } from '../../auth';
 import {
-  AsciiSpinner,
+  Spinner,
   Badge,
   Button,
   DataTable,
   ErrorBox,
-  TerminalWindow,
+  Panel,
   TextField,
   type Column,
 } from '../../ui';
@@ -148,7 +148,7 @@ export function UsersSection() {
   ];
 
   return (
-    <TerminalWindow title="Users" as="h2">
+    <Panel title="Users" as="h2">
       <div className="space-y-4">
         <div className="max-w-sm">
           <TextField
@@ -162,7 +162,7 @@ export function UsersSection() {
         {mutationError ? <ErrorBox title="Update failed" message={describeError(mutationError)} /> : null}
 
         {usersQuery.isPending ? (
-          <AsciiSpinner label="Loading users" />
+          <Spinner label="Loading users" />
         ) : usersQuery.error ? (
           <ErrorBox message={describeError(usersQuery.error)} onRetry={() => void usersQuery.refetch()} />
         ) : (
@@ -175,6 +175,6 @@ export function UsersSection() {
           />
         )}
       </div>
-    </TerminalWindow>
+    </Panel>
   );
 }

@@ -1,5 +1,5 @@
 import { useId, useState } from 'react';
-import { Badge, TerminalWindow } from '../../ui';
+import { Badge, Panel } from '../../ui';
 
 export type TimeRange = '7D' | '14D' | '30D';
 
@@ -194,7 +194,7 @@ function TrafficAreaChart({ range }: { range: TimeRange }) {
     highlighted.started > 0 ? Math.round((highlighted.completed / highlighted.started) * 100) : 0;
 
   return (
-    <TerminalWindow
+    <Panel
       title="Interview Traffic & Completion"
       as="h2"
       actions={
@@ -348,7 +348,7 @@ function TrafficAreaChart({ range }: { range: TimeRange }) {
           })}
         </svg>
       </div>
-    </TerminalWindow>
+    </Panel>
   );
 }
 
@@ -374,7 +374,7 @@ function ModeSplitDonut({ range }: { range: TimeRange }) {
   }, []);
 
   return (
-    <TerminalWindow title="Session Mode Split" as="h2">
+    <Panel title="Session Mode Split" as="h2">
       <div className="flex flex-col items-center gap-5 sm:flex-row sm:items-center sm:justify-between">
         <div className="relative flex shrink-0 items-center justify-center">
           <svg
@@ -446,7 +446,7 @@ function ModeSplitDonut({ range }: { range: TimeRange }) {
           ))}
         </ul>
       </div>
-    </TerminalWindow>
+    </Panel>
   );
 }
 
@@ -454,7 +454,7 @@ function SkillMasteryChart({ range }: { range: TimeRange }) {
   const rows = SKILL_MASTERY_DATA[range];
 
   return (
-    <TerminalWindow
+    <Panel
       title="Skill Mastery & Guardrail Pass Rate"
       as="h2"
       actions={<span className="font-mono text-xs text-muted">Avg score / Guardrail %</span>}
@@ -472,8 +472,16 @@ function SkillMasteryChart({ range }: { range: TimeRange }) {
                 </div>
               </div>
               <svg viewBox="0 0 400 10" className="h-2.5 w-full" aria-hidden="true">
-                <rect x="0" y="0" width="400" height="10" fill="#1e2129" />
-                <rect x="0" y="0" width={(row.masteryPct / 100) * 400} height="10" fill={barColor} />
+                <rect x="0" y="0" width="400" height="10" rx="5" fill="var(--px-elevated)" />
+                <rect
+                  x="0"
+                  y="0"
+                  width={(row.masteryPct / 100) * 400}
+                  height="10"
+                  rx="5"
+                  fill={barColor}
+                  className="adm-bar-grow-x"
+                />
                 <rect
                   x={Math.min(397, (row.guardrailPassPct / 100) * 400)}
                   y="0"
@@ -486,7 +494,7 @@ function SkillMasteryChart({ range }: { range: TimeRange }) {
           );
         })}
       </div>
-    </TerminalWindow>
+    </Panel>
   );
 }
 
