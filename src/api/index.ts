@@ -67,10 +67,12 @@ export function readApiEnv(
   const baseUrl = env.VITE_API_BASE_URL;
   if (Object.values(resolved).includes('grpc')) {
     if (!baseUrl) throw new Error('VITE_API_BASE_URL is required when any port uses grpc.');
-    try {
-      new URL(baseUrl);
-    } catch {
-      throw new Error(`VITE_API_BASE_URL is not a valid URL: '${baseUrl}'.`);
+    if (!baseUrl.startsWith('/')) {
+      try {
+        new URL(baseUrl);
+      } catch {
+        throw new Error(`VITE_API_BASE_URL is not a valid URL: '${baseUrl}'.`);
+      }
     }
   }
   return { mode, baseUrl, ports };
