@@ -34,6 +34,11 @@ export default defineConfig({
               test: /node_modules[\\/](@bufbuild|@connectrpc)[\\/]/,
               priority: 15,
             },
+            {
+              name: 'vendor-three',
+              test: /node_modules[\\/]three[\\/]/,
+              priority: 10,
+            },
           ],
         },
       },

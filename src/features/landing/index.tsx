@@ -2,6 +2,8 @@ import { useState } from 'react';
 import { Link } from 'react-router';
 import { useAuth } from '../../auth';
 import { useCandidateTheme } from '../chat/useCandidateTheme';
+import type { PipelineStage } from './Hero3DCanvas';
+import { Hero3DStage } from './Hero3DStage';
 
 type DemoTab = 'interview' | 'cv';
 
@@ -54,8 +56,19 @@ export default function LandingPage() {
   const { status, user } = useAuth();
   const { theme, toggleTheme } = useCandidateTheme();
   const [demoTab, setDemoTab] = useState<DemoTab>('interview');
+  const [activeStage, setActiveStage] = useState<PipelineStage>('interview');
   const isAuthed = status === 'authenticated';
   const isAdmin = isAuthed && user?.role === 'ADMIN';
+
+  const handleSelectStage = (stage: PipelineStage) => {
+    setActiveStage(stage);
+    setDemoTab(stage === 'cv' ? 'cv' : 'interview');
+  };
+
+  const handleSelectTab = (tab: DemoTab) => {
+    setDemoTab(tab);
+    setActiveStage(tab === 'cv' ? 'cv' : 'interview');
+  };
 
   return (
     <div className="candidate-shell min-h-dvh bg-bg text-fg" data-theme={theme}>
@@ -123,8 +136,9 @@ export default function LandingPage() {
 
       <main>
         {/* 2-Column Hero */}
-        <section className="mx-auto max-w-6xl px-4 py-12 sm:px-6 lg:py-16">
-          <div className="grid grid-cols-1 items-center gap-10 lg:grid-cols-12">
+        <section className="cand-hero-backdrop">
+          <div className="mx-auto max-w-6xl px-4 py-12 sm:px-6 lg:py-16">
+            <div className="grid grid-cols-1 items-center gap-10 lg:grid-cols-12">
             {/* Left column: headline & primary CTA */}
             <div className="space-y-6 lg:col-span-6">
               <span className="inline-block rounded-full border border-accent/30 bg-accent/10 px-3 py-1 text-[11px] font-semibold uppercase tracking-wider text-accent">
@@ -166,9 +180,15 @@ export default function LandingPage() {
               </nav>
             </div>
 
-            {/* Right column: interactive 2-tab static demo */}
+            {/* Right column: 3D interactive pipeline stage + live evaluation preview */}
             <div className="lg:col-span-6">
-              <div className="cand-hero space-y-4 p-5 sm:p-6">
+              <div className="cand-hero space-y-4 p-4 sm:p-5">
+                <Hero3DStage
+                  theme={theme}
+                  activeStage={activeStage}
+                  onSelectStage={handleSelectStage}
+                />
+
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-3">
                   <span className="text-[11px] font-semibold uppercase tracking-wider text-emerald-300">
                     LIVE EVALUATION
@@ -182,7 +202,7 @@ export default function LandingPage() {
                       type="button"
                       role="tab"
                       aria-selected={demoTab === 'interview'}
-                      onClick={() => setDemoTab('interview')}
+                      onClick={() => handleSelectTab('interview')}
                       className={`cursor-pointer rounded-md px-3 py-1 font-medium transition-colors ${
                         demoTab === 'interview' ? 'bg-white text-slate-900' : 'text-slate-300 hover:text-white'
                       }`}
@@ -193,7 +213,7 @@ export default function LandingPage() {
                       type="button"
                       role="tab"
                       aria-selected={demoTab === 'cv'}
-                      onClick={() => setDemoTab('cv')}
+                      onClick={() => handleSelectTab('cv')}
                       className={`cursor-pointer rounded-md px-3 py-1 font-medium transition-colors ${
                         demoTab === 'cv' ? 'bg-white text-slate-900' : 'text-slate-300 hover:text-white'
                       }`}
@@ -247,6 +267,7 @@ export default function LandingPage() {
               </div>
             </div>
           </div>
+          </div>
         </section>
 
         {/* Key Features */}
@@ -261,7 +282,7 @@ export default function LandingPage() {
 
             <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-4">
               {FEATURES.map((f) => (
-                <article key={f.title} className="cand-card space-y-2 p-5">
+                <article key={f.title} className="cand-card cand-card-hover space-y-2 p-5">
                   <h3 className="m-0 text-sm font-semibold text-fg">{f.title}</h3>
                   <p className="m-0 text-xs leading-relaxed text-muted">{f.description}</p>
                 </article>
@@ -282,7 +303,7 @@ export default function LandingPage() {
 
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
               {WORKFLOW_STEPS.map((s) => (
-                <div key={s.n} className="cand-card space-y-2 p-5">
+                <div key={s.n} className="cand-card cand-card-hover space-y-2 p-5">
                   <span className="font-mono text-xs font-bold text-accent">{s.n}</span>
                   <h3 className="m-0 text-sm font-semibold text-fg">{s.title}</h3>
                   <p className="m-0 text-xs leading-relaxed text-muted">{s.desc}</p>
