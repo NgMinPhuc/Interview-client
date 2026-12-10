@@ -5,7 +5,28 @@ import { describeError } from '../../api/errors';
 import type { CvProfile, CvSuggestion } from '../../api/types';
 import { useAuth } from '../../auth';
 import { AsciiSpinner, Badge, Button, EmptyState, ErrorBox, TextArea } from '../../ui';
-import { UserTopNav } from './UserTopNav';
+import { CandidateLayout } from './CandidateLayout';
+import { OnboardingGuide, type OnboardingStep } from './OnboardingGuide';
+
+const SAMPLE_JD = `Senior Backend Engineer (Go / PostgreSQL)
+- Design and maintain low-latency gRPC and REST microservices in Go.
+- Optimize PostgreSQL schemas, indexes, and query execution plans.
+- Build resilient distributed systems with Kafka/SQS, Redis caching, and OpenTelemetry.`;
+
+const CV_GUIDE_STEPS: OnboardingStep[] = [
+  {
+    title: 'Bước 1: Tải tệp CV hoặc dán nội dung',
+    description: 'Hỗ trợ tệp .txt, .md (tối đa 100 KB) hoặc dán trực tiếp nội dung CV vào ô bên trái.',
+  },
+  {
+    title: 'Bước 2: Dán JD mục tiêu (hoặc dùng JD mẫu)',
+    description: 'Thêm mô tả công việc ở cột bên phải để hệ thống đối chiếu kỹ năng sát vai trò ứng tuyển.',
+  },
+  {
+    title: 'Bước 3: Xem ma trận kỹ năng & gợi ý viết lại',
+    description: 'Mọi gợi ý viết lại đều bám sát kinh nghiệm thật trong CV và kèm trích dẫn nguồn.',
+  },
+];
 
 const MAX_CV_FILE_BYTES = 100 * 1024;
 const ALLOWED_CV_EXTENSIONS = ['.txt', '.md', '.text'];
@@ -283,23 +304,24 @@ export function CvStudioPage() {
   const profileError = profileQueryError ? describeError(profileQueryError) : null;
   const strongCount = profile?.skills.filter((s) => s.level === 'STRONG').length ?? 0;
   const gapCount = profile?.gaps.length ?? 0;
+  const cvFormId = 'cv-studio-form';
+  const hasCvInput = Boolean(cvFile || cvText.trim());
+  const hasJdInput = Boolean(jdText.trim());
 
   return (
-    <div className="flex min-h-dvh flex-col bg-bg text-fg">
-      <UserTopNav />
-
-      <main className="px-grid-bg flex-1">
-        <div className="mx-auto max-w-7xl space-y-6 px-4 py-6 sm:px-6 lg:py-8">
-          <header className="flex flex-wrap items-end justify-between gap-4 border-b-2 border-border pb-5">
+    <CandidateLayout>
+      <main className="flex flex-1 flex-col">
+        <div className="mx-auto w-full max-w-7xl flex-1 space-y-6 px-4 py-6 pb-24 sm:px-6 lg:py-8">
+          <header className="flex flex-wrap items-end justify-between gap-4 border-b border-border pb-5">
             <div className="space-y-1">
               <p className="m-0 font-sans text-xs font-semibold uppercase tracking-wider text-accent">
-                Document Review Studio
+                CV Studio
               </p>
               <h1 className="m-0 font-sans text-2xl font-bold tracking-tight text-fg sm:text-3xl">
                 CV Review Studio
               </h1>
               <p className="m-0 font-sans text-sm text-muted">
-                Upload your resume, inspect your extracted skill matrix, and review side-by-side AI rewrites.
+                Tải CV và dán JD song song để phân tích khoảng trống kỹ năng và gợi ý viết lại không bịa đặt.
               </p>
             </div>
 
@@ -311,23 +333,54 @@ export function CvStudioPage() {
             ) : null}
           </header>
 
-          <section
-            aria-label="CV Review Studio workspace"
-            className="grid grid-cols-1 items-start gap-6 lg:grid-cols-12"
-          >
-            {/* Left pane: CV Upload + Target JD + Skill Matrix + Missing Gaps */}
-            <div className="space-y-6 lg:col-span-5">
-              <form onSubmit={handleUploadCv} className="px-card space-y-4 p-5">
-                <div className="space-y-0.5">
+          <OnboardingGuide
+            scope="cv"
+            heading="Hướng dẫn CV Studio"
+            steps={CV_GUIDE_STEPS}
+          />
+
+          {/* 3-step workflow strip for empty state */}
+          {!profile ? (
+            <ol
+              aria-label="Quy trình tối ưu CV"
+              className="m-0 grid list-none grid-cols-1 gap-3 p-0 sm:grid-cols-3"
+            >
+              {[
+                { n: '1', title: 'Tải tệp hoặc dán CV', desc: 'Nhập nội dung CV hiện tại của bạn.' },
+                { n: '2', title: 'Dán JD mục tiêu', desc: 'Tự dán JD hoặc bấm Dùng JD mẫu.' },
+                { n: '3', title: 'Phân tích & chỉnh sửa', desc: 'Nhận ma trận kỹ năng và gợi ý viết lại.' },
+              ].map((step) => (
+                <li key={step.n} className="cand-card flex items-start gap-3 p-4">
+                  <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-accent/15 text-xs font-bold text-accent">
+                    {step.n}
+                  </span>
+                  <div className="space-y-0.5">
+                    <p className="m-0 text-xs font-semibold text-fg">{step.title}</p>
+                    <p className="m-0 text-[11px] text-muted">{step.desc}</p>
+                  </div>
+                </li>
+              ))}
+            </ol>
+          ) : null}
+
+          {/* 2-column parallel CV & JD input form */}
+          <form id={cvFormId} onSubmit={handleUploadCv} className="space-y-4">
+            {uploadError ? <ErrorBox message={uploadError} /> : null}
+
+            <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+              {/* Step 1: CV */}
+              <div className="cand-card space-y-4 p-5">
+                <div className="space-y-0.5 border-b border-border pb-3">
+                  <span className="text-[11px] font-semibold uppercase tracking-wider text-accent">
+                    Bước 1
+                  </span>
                   <h2 className="m-0 font-sans text-base font-semibold text-fg">
-                    Resume & Target Role
+                    CV của bạn
                   </h2>
                   <p className="m-0 font-sans text-xs text-muted">
-                    Paste your CV or upload a plain text / Markdown file (max 100 KB).
+                    Tải tệp .txt / .md (tối đa 100 KB) hoặc dán trực tiếp nội dung CV.
                   </p>
                 </div>
-
-                {uploadError ? <ErrorBox message={uploadError} /> : null}
 
                 <div className="flex flex-col gap-1.5">
                   <label
@@ -342,7 +395,7 @@ export function CvStudioPage() {
                     type="file"
                     accept=".txt,.md,.text"
                     onChange={handleFileChange}
-                    className="font-sans text-xs text-fg file:mr-3 file:cursor-pointer file:border-2 file:border-border file:bg-elevated file:px-3 file:py-1.5 file:font-sans file:text-xs file:font-medium file:text-fg hover:file:border-border-strong"
+                    className="font-sans text-xs text-fg file:mr-3 file:cursor-pointer file:rounded-md file:border file:border-border file:bg-elevated file:px-3 file:py-1.5 file:font-sans file:text-xs file:font-medium file:text-fg hover:file:border-border-strong"
                   />
                   {cvFile ? (
                     <span className="font-mono text-xs text-muted">Selected: {cvFile.name}</span>
@@ -356,24 +409,58 @@ export function CvStudioPage() {
                     setCvText(e.target.value);
                     if (cvFile) setCvFile(null);
                   }}
-                  rows={5}
+                  rows={6}
                   placeholder="Paste your CV text here..."
                 />
+              </div>
 
-                <TextArea
-                  label="Target Job Description (optional)"
-                  value={jdText}
-                  onChange={(e) => setJdText(e.target.value)}
-                  rows={3}
-                  placeholder="Paste a target job description to tailor rewrite suggestions..."
-                />
+              {/* Step 2: JD */}
+              <div className="cand-card flex flex-col justify-between space-y-4 p-5">
+                <div className="space-y-4">
+                  <div className="flex items-start justify-between gap-2 border-b border-border pb-3">
+                    <div className="space-y-0.5">
+                      <span className="text-[11px] font-semibold uppercase tracking-wider text-accent">
+                        Bước 2
+                      </span>
+                      <h2 className="m-0 font-sans text-base font-semibold text-fg">
+                        Mô tả công việc (JD)
+                      </h2>
+                      <p className="m-0 font-sans text-xs text-muted">
+                        Dán JD mục tiêu để gợi ý viết lại sát yêu cầu tuyển dụng.
+                      </p>
+                    </div>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      className="shrink-0 px-2.5 py-1 text-xs"
+                      onClick={() => setJdText(SAMPLE_JD)}
+                    >
+                      Dùng JD mẫu
+                    </Button>
+                  </div>
 
-                <div className="flex justify-end">
-                  <Button type="submit" variant="primary" loading={uploading} className="text-xs">
-                    Save CV
-                  </Button>
+                  <TextArea
+                    label="Target Job Description (optional)"
+                    value={jdText}
+                    onChange={(e) => setJdText(e.target.value)}
+                    rows={8}
+                    placeholder="Paste a target job description to tailor rewrite suggestions..."
+                  />
                 </div>
-              </form>
+
+                <p className="m-0 text-[11px] text-muted">
+                  Minh bạch dữ liệu: hệ thống chỉ dùng nội dung bạn cung cấp để phân tích và không bịa thêm kinh nghiệm.
+                </p>
+              </div>
+            </div>
+          </form>
+
+          <section
+            aria-label="CV Review Studio workspace"
+            className="grid grid-cols-1 items-start gap-6 lg:grid-cols-12"
+          >
+            {/* Left pane: Skill Matrix + Missing Gaps */}
+            <div className="space-y-6 lg:col-span-5">
 
               {/* Extracted Skill Matrix */}
               <section aria-label="Skill Matrix" className="px-card space-y-4 p-5">
@@ -487,7 +574,30 @@ export function CvStudioPage() {
             </section>
           </section>
         </div>
+        {/* Sticky bottom readiness & action bar */}
+        <div className="sticky bottom-0 z-10 border-t border-border bg-surface/95 px-4 py-3 backdrop-blur sm:px-6">
+          <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <span className="font-medium text-muted">Trạng thái:</span>
+              <Badge tone={hasCvInput ? 'accent' : 'neutral'}>
+                CV: {hasCvInput ? 'Sẵn sàng' : 'Chưa nhập'}
+              </Badge>
+              <Badge tone={hasJdInput ? 'accent' : 'neutral'}>
+                JD: {hasJdInput ? 'Đã nhập' : 'Tuỳ chọn'}
+              </Badge>
+            </div>
+            <Button
+              type="submit"
+              form={cvFormId}
+              variant="primary"
+              loading={uploading}
+              className="px-4 py-2 text-xs"
+            >
+              Save CV
+            </Button>
+          </div>
+        </div>
       </main>
-    </div>
+    </CandidateLayout>
   );
 }

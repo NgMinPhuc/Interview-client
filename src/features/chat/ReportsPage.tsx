@@ -7,7 +7,7 @@ import type { Session, SessionStatus } from '../../api/types';
 import { useAuth } from '../../auth';
 import { AsciiSpinner, Badge, type BadgeTone, EmptyState, ErrorBox } from '../../ui';
 import { ReportPanel } from './ReportPanel';
-import { UserTopNav } from './UserTopNav';
+import { CandidateLayout } from './CandidateLayout';
 
 const MODE_TONE: Record<Session['mode'], BadgeTone> = {
   TOPIC: 'accent',
@@ -85,10 +85,8 @@ export function ReportsPage() {
   const reportError = reportQueryError ? describeError(reportQueryError) : null;
 
   return (
-    <div className="flex min-h-dvh flex-col bg-bg text-fg">
-      <UserTopNav />
-
-      <main className="px-grid-bg flex-1">
+    <CandidateLayout>
+      <main className="flex-1">
         <div className="mx-auto max-w-7xl space-y-6 px-4 py-6 sm:px-6 lg:py-8">
           <header className="flex flex-wrap items-end justify-between gap-4 border-b-2 border-border pb-5">
             <div className="space-y-1">
@@ -245,6 +243,6 @@ export function ReportsPage() {
           </section>
         </div>
       </main>
-    </div>
+    </CandidateLayout>
   );
 }

@@ -5,7 +5,7 @@ import { useApi } from '../../api/ApiProvider';
 import { describeError, isApiError } from '../../api/errors';
 import { useAuth } from '../../auth';
 import { AsciiSpinner, Badge, Button, EmptyState, ErrorBox, TextField } from '../../ui';
-import { UserTopNav } from './UserTopNav';
+import { CandidateLayout } from './CandidateLayout';
 
 function formatMemberSince(iso: string): string {
   const date = new Date(iso);
@@ -130,10 +130,8 @@ export function ProfilePage() {
   const gapCount = profile?.skills.filter((s) => s.level === 'GAP').length ?? 0;
 
   return (
-    <div className="flex min-h-dvh flex-col bg-bg text-fg">
-      <UserTopNav />
-
-      <main className="px-grid-bg flex-1">
+    <CandidateLayout>
+      <main className="flex-1">
         <div className="mx-auto max-w-5xl space-y-6 px-4 py-6 sm:px-6 lg:py-8">
           <header className="space-y-1 border-b-2 border-border pb-5">
             <p className="m-0 font-sans text-xs font-semibold uppercase tracking-wider text-accent">
@@ -396,6 +394,6 @@ export function ProfilePage() {
           ) : null}
         </div>
       </main>
-    </div>
+    </CandidateLayout>
   );
 }
