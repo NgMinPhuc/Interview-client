@@ -348,6 +348,28 @@
   border-radius: var(--cand-radius-lg);
   background: var(--px-surface);
   box-shadow: 0 1px 3px var(--px-shadow);
+  transition: border-color 180ms ease, transform 180ms ease, box-shadow 180ms ease;
+}
+
+.candidate-shell .cand-card-hover:hover {
+  border-color: var(--px-border-strong);
+  transform: translateY(-2px);
+  box-shadow: 0 10px 24px var(--px-shadow);
+}
+
+.candidate-shell .cand-hero-backdrop {
+  background-image:
+    radial-gradient(600px circle at 82% 18%, rgba(59, 130, 246, 0.12), transparent 60%),
+    radial-gradient(500px circle at 12% 80%, rgba(16, 185, 129, 0.08), transparent 55%);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .candidate-shell .cand-card {
+    transition: none;
+  }
+  .candidate-shell .cand-card-hover:hover {
+    transform: none;
+  }
 }
 
 .candidate-shell .cand-hero {
