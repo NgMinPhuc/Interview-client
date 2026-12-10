@@ -19,24 +19,24 @@ function renderApp(who: keyof typeof TEST_USERS = 'dev', route = '/app') {
 describe('ChatPage', () => {
   beforeEach(() => {
     sessionStorage.clear();
+    localStorage.clear();
   });
 
-  it('renders session history, workspace nav links, user badge, and hides Admin link for candidate', async () => {
+  it('renders dashboard stepper, sidebar nav links, user badge, and hides Admin link for candidate', async () => {
     await renderApp('dev', '/app');
 
     expect(await screen.findByText('Dev Candidate')).toBeInTheDocument();
     expect(screen.getByText('CANDIDATE')).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Admin' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Sign out' })).toBeInTheDocument();
-    expect(screen.getByRole('tab', { name: 'Interview' })).toBeInTheDocument();
+    expect(screen.getByText('Vòng luyện 4 bước')).toBeInTheDocument();
 
-    expect(screen.getByRole('link', { name: 'CV Review Studio' })).toHaveAttribute('href', '/app/cv');
-    expect(screen.getByRole('link', { name: 'Reports & Analytics' })).toHaveAttribute('href', '/app/reports');
-    expect(screen.getByRole('link', { name: 'Profile' })).toHaveAttribute('href', '/app/profile');
-    expect(screen.getByRole('link', { name: 'Billing' })).toHaveAttribute('href', '/app/payment');
-
-    expect(await screen.findByText('topic: go concurrency')).toBeInTheDocument();
-    expect(screen.getByText('jd: backend engineer (postgres)')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Trang chủ' })).toHaveAttribute('href', '/app');
+    expect(screen.getByRole('link', { name: 'Phỏng vấn' })).toHaveAttribute('href', '/app/interview');
+    expect(screen.getByRole('link', { name: 'CV Studio' })).toHaveAttribute('href', '/app/cv');
+    expect(screen.getByRole('link', { name: 'Báo cáo' })).toHaveAttribute('href', '/app/reports');
+    expect(screen.getByRole('link', { name: 'Hồ sơ' })).toHaveAttribute('href', '/app/profile');
+    expect(screen.getByRole('link', { name: 'Gói dịch vụ' })).toHaveAttribute('href', '/app/payment');
   });
 
   it('shows Admin link when signed in as ADMIN', async () => {
@@ -48,7 +48,7 @@ describe('ChatPage', () => {
 
   it('reveals conditional fields for JD and PERSONALIZED modes and fills topic from starter chip', async () => {
     const user = userEvent.setup();
-    await renderApp('dev', '/app');
+    await renderApp('dev', '/app/interview');
 
     const topicInput = await screen.findByLabelText(/topic/i);
     expect(topicInput).toBeInTheDocument();
@@ -71,7 +71,7 @@ describe('ChatPage', () => {
 
   it('creates & starts a session, streams feedback, expands sources, and ends session with report', async () => {
     const user = userEvent.setup();
-    await renderApp('dev', '/app');
+    await renderApp('dev', '/app/interview');
 
     await user.type(await screen.findByLabelText(/topic/i), 'go concurrency');
     await user.selectOptions(screen.getByLabelText(/max turns/i), '2');
@@ -110,10 +110,11 @@ describe('ChatPage', () => {
     expect(within(reportSection).getByText('Go Concurrency Patterns: Context')).toBeInTheDocument();
   });
 
-  it('loads an existing completed session and its skill report from the sidebar', async () => {
+  it('loads an existing completed session and its skill report from the history tab', async () => {
     const user = userEvent.setup();
-    await renderApp('dev', '/app');
+    await renderApp('dev', '/app/interview');
 
+    await user.click(await screen.findByRole('tab', { name: /Lịch sử phỏng vấn/i }));
     const seededBtn = await screen.findByRole('button', { name: /topic: go concurrency/i });
     await user.click(seededBtn);
 
@@ -126,14 +127,14 @@ describe('ChatPage', () => {
     expect(await within(reportSection).findByText('go.concurrency')).toBeInTheDocument();
     expect(within(reportSection).getByText('postgres.indexing')).toBeInTheDocument();
 
-    // Clicking + New Interview returns to the new session form on Interview tab
-    await user.click(screen.getByRole('button', { name: '+ New Interview' }));
-    expect(screen.getByRole('region', { name: 'new-session' })).toBeInTheDocument();
+    // Clicking ← Quay lại returns to the interview hub (history tab)
+    await user.click(screen.getByRole('button', { name: '← Quay lại' }));
+    expect(screen.getByRole('region', { name: 'Lịch sử phỏng vấn' })).toBeInTheDocument();
   });
 
   it('rejects unsupported and oversized CV files in PERSONALIZED mode', async () => {
     const user = userEvent.setup({ applyAccept: false });
-    await renderApp('dev', '/app');
+    await renderApp('dev', '/app/interview');
 
     await user.click(await screen.findByRole('button', { name: /^PERSONALIZED/i }));
     const fileInput = screen.getByLabelText(/cv file/i);
@@ -151,7 +152,7 @@ describe('ChatPage', () => {
 
   it('submits answer via Ctrl+Enter', async () => {
     const user = userEvent.setup();
-    await renderApp('dev', '/app');
+    await renderApp('dev', '/app/interview');
 
     await user.type(await screen.findByLabelText(/topic/i), 'go concurrency');
     await user.click(screen.getByRole('button', { name: 'Start interview' }));
@@ -169,7 +170,7 @@ describe('ChatPage', () => {
     const user = userEvent.setup();
     await renderApp('dev', '/app');
 
-    await user.click(await screen.findByRole('link', { name: 'CV Review Studio' }));
+    await user.click(await screen.findByRole('link', { name: 'CV Studio' }));
     expect(await screen.findByRole('heading', { name: 'CV Review Studio' })).toBeInTheDocument();
     expect(screen.queryByRole('complementary', { name: 'Sessions and account' })).not.toBeInTheDocument();
 
@@ -203,7 +204,7 @@ describe('ChatPage', () => {
     const user = userEvent.setup();
     await renderApp('dev', '/app');
 
-    await user.click(await screen.findByRole('link', { name: 'Reports & Analytics' }));
+    await user.click(await screen.findByRole('link', { name: 'Báo cáo' }));
     expect(await screen.findByRole('heading', { name: 'Reports & Analytics' })).toBeInTheDocument();
     expect(screen.queryByRole('complementary', { name: 'Sessions and account' })).not.toBeInTheDocument();
 
@@ -220,7 +221,7 @@ describe('ChatPage', () => {
     const user = userEvent.setup();
     await renderApp('dev', '/app');
 
-    await user.click(await screen.findByRole('link', { name: 'Profile' }));
+    await user.click(await screen.findByRole('link', { name: 'Hồ sơ' }));
     expect(await screen.findByRole('heading', { name: 'Candidate Profile' })).toBeInTheDocument();
     expect(screen.queryByRole('complementary', { name: 'Sessions and account' })).not.toBeInTheDocument();
 
@@ -239,7 +240,7 @@ describe('ChatPage', () => {
     const user = userEvent.setup();
     await renderApp('dev', '/app');
 
-    await user.click(await screen.findByRole('link', { name: 'Billing' }));
+    await user.click(await screen.findByRole('link', { name: 'Gói dịch vụ' }));
     expect(await screen.findByRole('heading', { name: 'Plans & Billing' })).toBeInTheDocument();
     expect(screen.getByText(/All features are currently free/i)).toBeInTheDocument();
 

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useAuth } from '../../auth';
 import { Badge, Button, DataTable, type Column } from '../../ui';
-import { UserTopNav } from './UserTopNav';
+import { CandidateLayout } from './CandidateLayout';
 
 type BillingCycle = 'monthly' | 'annual';
 type PlanId = 'free' | 'pro' | 'team';
@@ -122,10 +122,8 @@ export function PaymentPage() {
   };
 
   return (
-    <div className="flex min-h-dvh flex-col bg-bg text-fg">
-      <UserTopNav />
-
-      <main className="px-grid-bg flex-1">
+    <CandidateLayout>
+      <main className="flex-1">
         <div className="mx-auto max-w-6xl space-y-6 px-4 py-6 sm:px-6 lg:py-8">
           {/* Header + Frontend preview banner */}
           <header className="space-y-4 border-b-2 border-border pb-5">
@@ -335,6 +333,6 @@ export function PaymentPage() {
           </section>
         </div>
       </main>
-    </div>
+    </CandidateLayout>
   );
 }

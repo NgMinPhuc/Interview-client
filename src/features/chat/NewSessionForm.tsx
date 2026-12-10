@@ -154,20 +154,21 @@ export function NewSessionForm({ onStarted, onJdCreated, onCvUploaded }: NewSess
   return (
     <section
       aria-label="new-session"
-      className="mx-auto my-auto w-full max-w-2xl px-4 py-8"
+      className="mx-auto w-full max-w-6xl px-4 py-6 sm:px-6"
     >
-      <div className="px-card p-6 space-y-6">
-        <div className="space-y-1.5 border-b-2 border-border pb-4">
-          <p className="m-0 font-sans text-xs font-semibold uppercase tracking-wider text-accent">
-            Configure Session
-          </p>
-          <h1 className="m-0 font-sans text-2xl font-bold tracking-tight text-fg sm:text-3xl">
-            Start a Technical Interview
-          </h1>
-          <p className="m-0 font-sans text-sm text-muted">
-            Select a mode, define your target focus, and practice with streaming RAG-grounded feedback.
-          </p>
-        </div>
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+        <div className="cand-card space-y-6 p-6 lg:col-span-8">
+          <div className="space-y-1.5 border-b border-border pb-4">
+            <p className="m-0 font-sans text-xs font-semibold uppercase tracking-wider text-accent">
+              Chuẩn bị phiên phỏng vấn
+            </p>
+            <h1 className="m-0 font-sans text-2xl font-bold tracking-tight text-fg">
+              Start a Technical Interview
+            </h1>
+            <p className="m-0 font-sans text-sm text-muted">
+              Chọn chế độ luyện tập, điền mục tiêu và thực hành hỏi–đáp nhiều lượt có chấm điểm trích dẫn nguồn.
+            </p>
+          </div>
 
         {/* Mode selector cards */}
         <div
@@ -293,6 +294,53 @@ export function NewSessionForm({ onStarted, onJdCreated, onCvUploaded }: NewSess
             </Button>
           </div>
         </form>
+        </div>
+
+        {/* Right column: AI Interviewer & Rubric Summary Card */}
+        <aside aria-label="Tóm tắt quy tắc chấm" className="cand-hero flex flex-col justify-between space-y-5 p-6 lg:col-span-4">
+          <div className="space-y-4">
+            <div className="space-y-1">
+              <span className="inline-block rounded-full bg-white/10 px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wider text-white/90">
+                AI Phỏng vấn viên
+              </span>
+              <h2 className="m-0 text-lg font-bold text-white">Quy tắc & Tiêu chí chấm</h2>
+              <p className="m-0 text-xs leading-relaxed text-slate-300">
+                Phỏng vấn bằng chat text thích ứng — không dùng giọng nói. Mỗi câu trả lời được chấm theo nugget kiến thức có trích dẫn nguồn tài liệu.
+              </p>
+            </div>
+
+            <dl className="m-0 space-y-2.5 border-t border-white/10 pt-4 text-xs">
+              <div className="flex items-center justify-between">
+                <dt className="text-slate-300">Chế độ đang chọn</dt>
+                <dd className="m-0 font-semibold text-white">{mode}</dd>
+              </div>
+              <div className="flex items-center justify-between">
+                <dt className="text-slate-300">Số lượt tối đa</dt>
+                <dd className="m-0 font-semibold text-white">{maxTurns} lượt</dd>
+              </div>
+              <div className="flex items-center justify-between">
+                <dt className="text-slate-300">Hình thức</dt>
+                <dd className="m-0 font-semibold text-white">Chat text · RAG</dd>
+              </div>
+            </dl>
+
+            <div className="space-y-2 border-t border-white/10 pt-4">
+              <p className="m-0 text-[11px] font-semibold uppercase tracking-wider text-slate-300">
+                Bạn sẽ nhận được
+              </p>
+              <ul className="m-0 space-y-1.5 pl-4 text-xs text-slate-200">
+                <li>Nugget đạt / thiếu rõ ràng sau từng lượt</li>
+                <li>Trích dẫn chunk tài liệu gốc để đối chiếu</li>
+                <li>Câu hỏi đào sâu (follow-up) theo lỗ hổng kỹ năng</li>
+                <li>Báo cáo 3 góc nhìn sau khi kết thúc phiên</li>
+              </ul>
+            </div>
+          </div>
+
+          <div className="rounded-xl border border-white/15 bg-white/5 p-3 text-[11px] text-slate-300">
+            Mẹo: Nhấn <span className="font-mono text-white">Ctrl+Enter</span> khi trả lời để gửi nhanh.
+          </div>
+        </aside>
       </div>
     </section>
   );

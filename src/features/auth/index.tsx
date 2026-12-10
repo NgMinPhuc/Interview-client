@@ -3,6 +3,7 @@ import { Link, Navigate, useNavigate, useSearchParams } from 'react-router';
 import { describeError } from '../../api/errors';
 import { useAuth } from '../../auth';
 import { Button, ErrorBox, TextField } from '../../ui';
+import { useCandidateTheme } from '../chat/useCandidateTheme';
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const MIN_PASSWORD_BYTES = 8;
@@ -109,65 +110,119 @@ interface AuthShellProps {
 function AuthShell({ mode, heading, subtitle, rawNext, children }: AuthShellProps) {
   const loginHref = buildAuthLink('/login', rawNext);
   const registerHref = buildAuthLink('/register', rawNext);
+  const { theme, toggleTheme } = useCandidateTheme();
 
   return (
-    <main className="flex min-h-dvh items-center justify-center bg-bg px-grid-bg p-4 text-fg">
-      <div className="w-full max-w-md space-y-5">
-        <div className="flex items-center justify-center">
-          <Link to="/" className="inline-flex items-center gap-2.5 text-fg">
-            <PixelLogo />
-            <span className="font-pixel text-xs uppercase tracking-widest text-fg">MOCKTERM</span>
-          </Link>
-        </div>
-
-        <section aria-labelledby="auth-heading" className="px-card overflow-hidden">
-          <nav
-            aria-label="Authentication mode"
-            className="grid grid-cols-2 border-b-2 border-border bg-elevated"
-          >
-            <Link
-              to={loginHref}
-              aria-current={mode === 'login' ? 'page' : undefined}
-              className={`border-r border-border px-4 py-3 text-center font-pixel text-[11px] uppercase tracking-wider transition-colors ${
-                mode === 'login'
-                  ? 'bg-surface text-accent shadow-[inset_0_-2px_0_0_var(--px-accent)]'
-                  : 'text-muted hover:bg-surface/60 hover:text-fg'
-              }`}
-            >
-              Sign in
+    <div className="candidate-shell min-h-dvh bg-bg text-fg" data-theme={theme}>
+      <main className="grid min-h-dvh grid-cols-1 lg:grid-cols-12">
+        {/* Left brand panel */}
+        <aside className="cand-hero hidden flex-col justify-between rounded-none p-10 lg:col-span-5 lg:flex">
+          <div className="space-y-8">
+            <Link to="/" className="inline-flex items-center gap-2.5 text-white no-underline">
+              <PixelLogo />
+              <span className="text-sm font-bold uppercase tracking-widest text-white">MockTerm</span>
             </Link>
-            <Link
-              to={registerHref}
-              aria-current={mode === 'register' ? 'page' : undefined}
-              className={`border-l border-border px-4 py-3 text-center font-pixel text-[11px] uppercase tracking-wider transition-colors ${
-                mode === 'register'
-                  ? 'bg-surface text-accent shadow-[inset_0_-2px_0_0_var(--px-accent)]'
-                  : 'text-muted hover:bg-surface/60 hover:text-fg'
-              }`}
-            >
-              Create account
-            </Link>
-          </nav>
 
-          <div className="space-y-5 p-6">
-            <div className="space-y-1">
-              <h1 id="auth-heading" className="m-0 font-display text-2xl font-bold tracking-tight text-fg">
-                {heading}
-              </h1>
-              <p className="m-0 text-xs text-muted">{subtitle}</p>
+            <div className="space-y-3">
+              <span className="inline-block rounded-full bg-white/10 px-3 py-1 text-[11px] font-semibold uppercase tracking-wider text-slate-200">
+                Luyện CV & Phỏng vấn IT có trích dẫn nguồn
+              </span>
+              <h2 className="m-0 text-3xl font-bold leading-tight text-white">
+                Luyện phỏng vấn kỹ thuật minh bạch theo từng nugget kiến thức.
+              </h2>
+              <p className="m-0 text-sm leading-relaxed text-slate-300">
+                Phân tích CV theo JD không bịa đặt thành tích, hỏi–đáp thích ứng bằng chat và đối chiếu trích dẫn chunk tài liệu gốc.
+              </p>
             </div>
 
-            {children}
+            <ul className="m-0 space-y-3 p-0 text-xs text-slate-200 list-none">
+              <li className="flex items-start gap-2.5">
+                <span className="mt-0.5 text-emerald-400">✓</span>
+                <span>Chấm điểm theo nugget đạt / thiếu kèm trích dẫn nguồn RAG</span>
+              </li>
+              <li className="flex items-start gap-2.5">
+                <span className="mt-0.5 text-emerald-400">✓</span>
+                <span>Báo cáo 3 góc nhìn: Ứng viên, Nhà tuyển dụng và Quản trị</span>
+              </li>
+              <li className="flex items-start gap-2.5">
+                <span className="mt-0.5 text-emerald-400">✓</span>
+                <span>Gợi ý viết lại CV trung thực, dựa trên bằng chứng có sẵn</span>
+              </li>
+            </ul>
           </div>
-        </section>
 
-        <p className="m-0 text-center text-xs text-muted">
-          <Link to="/" className="text-muted transition-colors hover:text-fg">
-            Back to home
-          </Link>
-        </p>
-      </div>
-    </main>
+          <p className="m-0 text-xs text-slate-400">
+            MockTerm · Nền tảng luyện tập phỏng vấn kỹ thuật
+          </p>
+        </aside>
+
+        {/* Right form panel */}
+        <div className="flex flex-col items-center justify-center p-6 sm:p-10 lg:col-span-7">
+          <div className="w-full max-w-md space-y-5">
+            <div className="flex items-center justify-between">
+              <Link to="/" className="inline-flex items-center gap-2 text-fg no-underline lg:hidden">
+                <PixelLogo />
+                <span className="text-xs font-bold uppercase tracking-widest text-fg">MockTerm</span>
+              </Link>
+              <button
+                type="button"
+                onClick={toggleTheme}
+                className="ml-auto cursor-pointer rounded-lg border border-border bg-surface px-2.5 py-1 text-xs text-muted hover:text-fg"
+              >
+                {theme === 'light' ? 'Chế độ tối' : 'Chế độ sáng'}
+              </button>
+            </div>
+
+            <section aria-labelledby="auth-heading" className="cand-card overflow-hidden">
+              <nav
+                aria-label="Authentication mode"
+                className="grid grid-cols-2 border-b border-border bg-elevated"
+              >
+                <Link
+                  to={loginHref}
+                  aria-current={mode === 'login' ? 'page' : undefined}
+                  className={`px-4 py-3 text-center text-xs font-semibold uppercase tracking-wider no-underline transition-colors ${
+                    mode === 'login'
+                      ? 'bg-surface text-accent shadow-[inset_0_-2px_0_0_var(--px-accent)]'
+                      : 'text-muted hover:bg-surface/60 hover:text-fg'
+                  }`}
+                >
+                  Sign in
+                </Link>
+                <Link
+                  to={registerHref}
+                  aria-current={mode === 'register' ? 'page' : undefined}
+                  className={`border-l border-border px-4 py-3 text-center text-xs font-semibold uppercase tracking-wider no-underline transition-colors ${
+                    mode === 'register'
+                      ? 'bg-surface text-accent shadow-[inset_0_-2px_0_0_var(--px-accent)]'
+                      : 'text-muted hover:bg-surface/60 hover:text-fg'
+                  }`}
+                >
+                  Create account
+                </Link>
+              </nav>
+
+              <div className="space-y-5 p-6">
+                <div className="space-y-1">
+                  <h1 id="auth-heading" className="m-0 font-display text-2xl font-bold tracking-tight text-fg">
+                    {heading}
+                  </h1>
+                  <p className="m-0 text-xs text-muted">{subtitle}</p>
+                </div>
+
+                {children}
+              </div>
+            </section>
+
+            <p className="m-0 text-center text-xs text-muted">
+              <Link to="/" className="text-muted transition-colors hover:text-fg">
+                Back to home
+              </Link>
+            </p>
+          </div>
+        </div>
+      </main>
+    </div>
   );
 }
 

@@ -14,17 +14,19 @@ import { describeError } from '../../api/errors';
 import type { Card, Report, Session } from '../../api/types';
 import { useAuth } from '../../auth';
 import { AsciiSpinner, Badge, type BadgeTone, Button, EmptyState, ErrorBox } from '../../ui';
+import { CandidateLayout } from './CandidateLayout';
 import { INITIAL_CHAT_STATE, chatReducer } from './chatReducer';
 import { CvStudioPage } from './CvStudioPage';
+import { DashboardPage } from './DashboardPage';
 import { NewSessionForm } from './NewSessionForm';
 import { PaymentPage } from './PaymentPage';
 import { ProfilePage } from './ProfilePage';
 import { ReportPanel } from './ReportPanel';
 import { ReportsPage } from './ReportsPage';
-import { SessionSidebar } from './SessionSidebar';
 import { TurnCard } from './TurnCard';
 
 type ChatViewTab = 'chat' | 'report';
+type HubTab = 'new' | 'history';
 
 const MODE_TONE: Record<Session['mode'], BadgeTone> = {
   TOPIC: 'accent',
@@ -32,18 +34,8 @@ const MODE_TONE: Record<Session['mode'], BadgeTone> = {
   PERSONALIZED: 'neutral',
 };
 
-function MenuIcon() {
-  return (
-    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-      <rect x="2" y="3" width="12" height="2" fill="currentColor" />
-      <rect x="2" y="7" width="12" height="2" fill="currentColor" />
-      <rect x="2" y="11" width="12" height="2" fill="currentColor" />
-    </svg>
-  );
-}
-
 function InterviewWorkspace() {
-  const { user, status: authStatus, logout } = useAuth();
+  const { user, status: authStatus } = useAuth();
   const api = useApi();
   const queryClient = useQueryClient();
 
@@ -63,7 +55,7 @@ function InterviewWorkspace() {
 
   const [state, dispatch] = useReducer(chatReducer, INITIAL_CHAT_STATE);
   const [activeTab, setActiveTab] = useState<ChatViewTab>('chat');
-  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [hubTab, setHubTab] = useState<HubTab>('new');
   const [answer, setAnswer] = useState('');
   const [reportLoading, setReportLoading] = useState(false);
   const [reportError, setReportError] = useState<string | null>(null);
@@ -113,7 +105,6 @@ function InterviewWorkspace() {
     const controller = new AbortController();
     abortRef.current = controller;
 
-    setSidebarOpen(false);
     setActiveTab('chat');
     setAnswer('');
     setReportLoading(false);
@@ -144,7 +135,6 @@ function InterviewWorkspace() {
 
   const handleNewSession = () => {
     cancelInFlight();
-    setSidebarOpen(false);
     setActiveTab('chat');
     setAnswer('');
     setReportLoading(false);
@@ -303,36 +293,23 @@ function InterviewWorkspace() {
   const maxBlocks = activeSession ? Math.max(1, Math.min(activeSession.maxTurns, 12)) : 0;
 
   return (
-    <div className="flex h-dvh overflow-hidden bg-bg text-fg">
-      <SessionSidebar
-        user={user}
-        sessions={sessions}
-        activeSessionId={activeSession?.id ?? null}
-        loading={sessionsLoading}
-        error={sessionsError}
-        mobileOpen={sidebarOpen}
-        onCloseMobile={() => setSidebarOpen(false)}
-        onSelectSession={(id) => void handleSelectSession(id)}
-        onNewSession={handleNewSession}
-        onRetryList={() => void fetchSessions()}
-        onLogout={() => void logout()}
-      />
-
-      <main className="flex min-w-0 flex-1 flex-col bg-bg">
+    <CandidateLayout>
+      <main className="flex min-h-0 flex-1 flex-col bg-bg">
         {/* Top workspace header */}
-        <header className="flex h-14 shrink-0 items-center justify-between gap-3 border-b-2 border-border bg-surface px-4">
+        <header className="flex h-14 shrink-0 items-center justify-between gap-3 border-b border-border bg-surface px-4 sm:px-6">
           <div className="flex min-w-0 items-center gap-2.5">
-            <button
-              type="button"
-              aria-label="Toggle sidebar"
-              aria-expanded={sidebarOpen}
-              onClick={() => setSidebarOpen((prev) => !prev)}
-              className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center border-2 border-border bg-bg text-fg hover:border-border-strong md:hidden"
-            >
-              <MenuIcon />
-            </button>
+            {activeSession ? (
+              <Button
+                type="button"
+                variant="ghost"
+                className="px-2.5 py-1 text-xs"
+                onClick={handleNewSession}
+              >
+                ← Quay lại
+              </Button>
+            ) : null}
             <h1 className="m-0 truncate font-sans text-base font-semibold tracking-tight text-fg sm:text-lg">
-              {activeSession ? activeSession.title : 'New Interview'}
+              {activeSession ? activeSession.title : 'Phỏng vấn thử'}
             </h1>
             {activeSession ? (
               <Badge tone={MODE_TONE[activeSession.mode]}>{activeSession.mode}</Badge>
@@ -340,37 +317,68 @@ function InterviewWorkspace() {
           </div>
 
           <div className="flex shrink-0 items-center gap-3">
-            <div
-              role="tablist"
-              aria-label="Workspace views"
-              className="inline-flex border-2 border-border bg-bg"
-            >
-              {tabs.map((tab) => {
-                const isSelected = activeTab === tab.id;
-                return (
-                  <button
-                    key={tab.id}
-                    type="button"
-                    role="tab"
-                    aria-selected={isSelected}
-                    onClick={() => setActiveTab(tab.id)}
-                    className={`inline-flex cursor-pointer items-center gap-1.5 border-r-2 border-border px-3 py-1.5 font-sans text-xs font-semibold transition-colors last:border-r-0 ${
-                      isSelected
-                        ? 'border-accent bg-accent text-on-accent'
-                        : 'bg-bg text-muted hover:bg-elevated/60 hover:text-fg'
-                    }`}
-                  >
-                    <span>{tab.label}</span>
-                    {tab.indicator ? (
-                      <span
-                        aria-hidden="true"
-                        className={`h-1.5 w-1.5 ${isSelected ? 'bg-on-accent' : 'bg-green'}`}
-                      />
-                    ) : null}
-                  </button>
-                );
-              })}
-            </div>
+            {activeSession ? (
+              <div
+                role="tablist"
+                aria-label="Workspace views"
+                className="inline-flex rounded-lg border border-border bg-bg p-0.5"
+              >
+                {tabs.map((tab) => {
+                  const isSelected = activeTab === tab.id;
+                  return (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={isSelected}
+                      onClick={() => setActiveTab(tab.id)}
+                      className={`inline-flex cursor-pointer items-center gap-1.5 rounded-md px-3 py-1 font-sans text-xs font-semibold transition-colors ${
+                        isSelected
+                          ? 'bg-accent text-on-accent'
+                          : 'text-muted hover:text-fg'
+                      }`}
+                    >
+                      <span>{tab.label}</span>
+                      {tab.indicator ? (
+                        <span
+                          aria-hidden="true"
+                          className={`h-1.5 w-1.5 rounded-full ${isSelected ? 'bg-on-accent' : 'bg-green'}`}
+                        />
+                      ) : null}
+                    </button>
+                  );
+                })}
+              </div>
+            ) : (
+              <div
+                role="tablist"
+                aria-label="Interview hub tabs"
+                className="inline-flex rounded-lg border border-border bg-bg p-0.5"
+              >
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={hubTab === 'new'}
+                  onClick={() => setHubTab('new')}
+                  className={`cursor-pointer rounded-md px-3 py-1 text-xs font-semibold transition-colors ${
+                    hubTab === 'new' ? 'bg-accent text-on-accent' : 'text-muted hover:text-fg'
+                  }`}
+                >
+                  Phiên mới
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={hubTab === 'history'}
+                  onClick={() => setHubTab('history')}
+                  className={`cursor-pointer rounded-md px-3 py-1 text-xs font-semibold transition-colors ${
+                    hubTab === 'history' ? 'bg-accent text-on-accent' : 'text-muted hover:text-fg'
+                  }`}
+                >
+                  Lịch sử phỏng vấn ({sessions.length})
+                </button>
+              </div>
+            )}
 
             {activeSession ? (
               <div className="flex items-center gap-2.5">
@@ -427,13 +435,58 @@ function InterviewWorkspace() {
                 <AsciiSpinner label="Loading session" />
               </div>
             ) : !activeSession ? (
-              <div className="flex flex-1 overflow-y-auto">
-                <NewSessionForm
-                  onStarted={handleSessionStarted}
-                  onCvUploaded={() => {
-                    void queryClient.invalidateQueries({ queryKey: ['cv', 'profile', user?.id] });
-                  }}
-                />
+              <div className="flex-1 overflow-y-auto">
+                {hubTab === 'new' ? (
+                  <NewSessionForm
+                    onStarted={handleSessionStarted}
+                    onCvUploaded={() => {
+                      void queryClient.invalidateQueries({ queryKey: ['cv', 'profile', user?.id] });
+                    }}
+                  />
+                ) : (
+                  <section aria-label="Lịch sử phỏng vấn" className="mx-auto w-full max-w-5xl space-y-4 px-4 py-6 sm:px-6">
+                    {sessionsLoading ? (
+                      <AsciiSpinner label="Đang tải lịch sử phiên" />
+                    ) : sessionsError ? (
+                      <ErrorBox message={sessionsError} onRetry={() => void fetchSessions()} />
+                    ) : sessions.length === 0 ? (
+                      <EmptyState
+                        title="Chưa có phiên phỏng vấn nào"
+                        hint="Bắt đầu phiên đầu tiên để luyện tập và nhận báo cáo kỹ năng có trích dẫn nguồn."
+                        action={
+                          <Button type="button" onClick={() => setHubTab('new')}>
+                            Tạo phiên mới
+                          </Button>
+                        }
+                      />
+                    ) : (
+                      <div className="space-y-2.5">
+                        {sessions.map((s) => (
+                          <button
+                            key={s.id}
+                            type="button"
+                            onClick={() => void handleSelectSession(s.id)}
+                            className="cand-card flex w-full cursor-pointer items-center justify-between gap-4 p-4 text-left transition-colors hover:border-border-strong"
+                          >
+                            <div className="min-w-0 space-y-1">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span className="truncate text-sm font-semibold text-fg">{s.title}</span>
+                                <Badge tone={MODE_TONE[s.mode]}>{s.mode}</Badge>
+                                <Badge tone={s.status === 'COMPLETED' ? 'accent' : 'neutral'}>
+                                  {s.status}
+                                </Badge>
+                              </div>
+                              <p className="m-0 text-xs text-muted">
+                                {s.turnsAsked}/{s.maxTurns} lượt · {new Date(s.createdAt).toLocaleDateString('vi-VN')}
+                              </p>
+                            </div>
+                            <span className="shrink-0 text-xs font-semibold text-accent">Mở →</span>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </section>
+                )}
               </div>
             ) : (
               <>
@@ -561,14 +614,15 @@ function InterviewWorkspace() {
           )}
         </div>
       </main>
-    </div>
+    </CandidateLayout>
   );
 }
 
 export default function ChatPage() {
   return (
     <Routes>
-      <Route index element={<InterviewWorkspace />} />
+      <Route index element={<DashboardPage />} />
+      <Route path="interview" element={<InterviewWorkspace />} />
       <Route path="cv" element={<CvStudioPage />} />
       <Route path="reports" element={<ReportsPage />} />
       <Route path="profile" element={<ProfilePage />} />

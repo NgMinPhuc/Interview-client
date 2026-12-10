@@ -293,3 +293,92 @@
     transform: none !important;
   }
 }
+
+/* ==========================================================================
+   Candidate UI Design System (Plan 006 — light-first + dark mode via tokens)
+   Scoped to .candidate-shell so .admin-shell stays untouched.
+   ========================================================================== */
+.candidate-shell {
+  color-scheme: light;
+  --px-bg: #f6f7fb;
+  --px-surface: #ffffff;
+  --px-elevated: #eef2f7;
+  --px-border: #e2e8f0;
+  --px-border-strong: #cbd5e1;
+  --px-fg: #0f172a;
+  --px-muted: #475569;
+  --px-accent: #1d4ed8;
+  --px-on-accent: #ffffff;
+  --px-green: #059669;
+  --px-warn: #d97706;
+  --px-danger: #dc2626;
+  --px-shadow: rgba(15, 23, 42, 0.08);
+  --cand-hero-bg: #0f172a;
+  --cand-hero-surface: #1e293b;
+  --cand-hero-fg: #f8fafc;
+  --cand-hero-muted: #94a3b8;
+  --cand-radius-sm: 8px;
+  --cand-radius-md: 12px;
+  --cand-radius-lg: 16px;
+}
+
+.candidate-shell[data-theme='dark'] {
+  color-scheme: dark;
+  --px-bg: #0b1120;
+  --px-surface: #111827;
+  --px-elevated: #1e293b;
+  --px-border: #1f2937;
+  --px-border-strong: #334155;
+  --px-fg: #f1f5f9;
+  --px-muted: #94a3b8;
+  --px-accent: #3b82f6;
+  --px-on-accent: #ffffff;
+  --px-green: #34d399;
+  --px-warn: #fbbf24;
+  --px-danger: #f87171;
+  --px-shadow: rgba(0, 0, 0, 0.35);
+  --cand-hero-bg: #172554;
+  --cand-hero-surface: #1e3a8a;
+  --cand-hero-fg: #f8fafc;
+  --cand-hero-muted: #bfdbfe;
+}
+
+.candidate-shell .cand-card {
+  border: 1px solid var(--px-border);
+  border-radius: var(--cand-radius-lg);
+  background: var(--px-surface);
+  box-shadow: 0 1px 3px var(--px-shadow);
+}
+
+.candidate-shell .cand-hero {
+  border-radius: var(--cand-radius-lg);
+  background: var(--cand-hero-bg);
+  color: var(--cand-hero-fg);
+  box-shadow: 0 8px 24px var(--px-shadow);
+}
+
+.candidate-shell .px-card,
+.candidate-shell .px-card-sm {
+  border: 1px solid var(--px-border);
+  border-radius: var(--cand-radius-md);
+  background: var(--px-surface);
+  box-shadow: 0 1px 3px var(--px-shadow);
+}
+
+.candidate-shell button,
+.candidate-shell input,
+.candidate-shell select,
+.candidate-shell textarea {
+  border-radius: var(--cand-radius-sm);
+}
+
+.candidate-shell .px-btn-press {
+  border-width: 1px;
+  box-shadow: 0 1px 2px var(--px-shadow);
+  transition: background-color 150ms ease, border-color 150ms ease, transform 120ms ease;
+}
+
+.candidate-shell .px-btn-press:active:not(:disabled) {
+  transform: scale(0.98);
+  box-shadow: none;
+}
