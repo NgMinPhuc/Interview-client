@@ -38,7 +38,6 @@ const STARTER_TOPICS = [
   'postgres indexing',
   'kubernetes networking',
   'react hooks & rendering',
-  'distributed systems',
 ];
 
 const MAX_TURNS_OPTIONS = [1, 2, 3, 5, 7, 10].map((n) => ({

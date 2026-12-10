@@ -54,7 +54,8 @@ describe('ChatPage', () => {
     expect(topicInput).toBeInTheDocument();
     expect(screen.queryByLabelText(/job description/i)).not.toBeInTheDocument();
 
-    // Clicking a starter topic chip populates the topic field
+    // Clicking a starter topic chip populates the topic field, and invalid starter is absent
+    expect(screen.queryByRole('button', { name: 'distributed systems' })).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'postgres indexing' }));
     expect(topicInput).toHaveValue('postgres indexing');
 

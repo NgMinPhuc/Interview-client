@@ -1,10 +1,12 @@
-import { Code, ConnectError, createClient } from '@connectrpc/connect';
+import { Code, ConnectError, createClient, type Transport } from '@connectrpc/connect';
 import { createGrpcWebTransport } from '@connectrpc/connect-web';
 import { describe, expect, it } from 'vitest';
 import { IdentityService } from '../../gen/identity/identity_pb';
+import { ApiError } from '../errors';
 import { createApi, GRPC_PORTS, readApiEnv, resolvePorts } from '../index';
 import { createTokenStore } from '../tokenStore';
 import { toApiError } from './errors';
+import { createGrpcInterview } from './interview';
 import { authInterceptor, wrapGrpcWebFetch } from './transport';
 
 describe('toApiError', () => {
@@ -145,5 +147,74 @@ describe('hybrid mode wiring', () => {
     expect((await api.admin.listCards()).length).toBeGreaterThan(0);
     expect((await api.interview.listSessions()).items).toBeDefined();
     expect(await api.cv.getProfile()).toBeNull();
+  });
+});
+
+describe('createGrpcInterview.createSession', () => {
+  function makeMockTransport(startSessionError: ConnectError): Transport {
+    return {
+      unary: async (method) => {
+        if (method.localName === 'listCvs') {
+          return { message: { cvs: [{ cvId: 'cv-1' }] } } as never;
+        }
+        if (method.localName === 'createJd') {
+          return { message: { jdId: 'jd-1' } } as never;
+        }
+        if (method.localName === 'startSession') {
+          throw startSessionError;
+        }
+        throw new Error(`Unexpected RPC: ${method.localName}`);
+      },
+      stream: async () => {
+        throw new Error('Unexpected stream RPC');
+      },
+    };
+  }
+
+  it('maps FAILED_PRECONDITION with server message to Vietnamese ApiError', async () => {
+    const interview = createGrpcInterview(
+      makeMockTransport(
+        new ConnectError('no questions for skills: distributed_systems', Code.FailedPrecondition),
+      ),
+    );
+
+    let caught: unknown;
+    try {
+      await interview.createSession({ mode: 'TOPIC', topic: 'distributed systems', maxTurns: 3 });
+    } catch (err) {
+      caught = err;
+    }
+
+    expect(caught).toBeInstanceOf(ApiError);
+    expect((caught as ApiError).code).toBe('INVALID_ARGUMENT');
+    expect((caught as ApiError).message).toBe(
+      'Chủ đề này chưa có câu hỏi trong ngân hàng: no questions for skills: distributed_systems. Hãy chọn chủ đề khác.',
+    );
+  });
+
+  it('maps FAILED_PRECONDITION without server detail to clean Vietnamese ApiError', async () => {
+    const interview = createGrpcInterview(
+      makeMockTransport(new ConnectError('', Code.FailedPrecondition)),
+    );
+
+    await expect(
+      interview.createSession({ mode: 'TOPIC', topic: 'unknown', maxTurns: 3 }),
+    ).rejects.toMatchObject({
+      code: 'INVALID_ARGUMENT',
+      message: 'Chủ đề này chưa có câu hỏi trong ngân hàng. Hãy chọn chủ đề khác.',
+    });
+  });
+
+  it('preserves standard error mapping for non-FAILED_PRECONDITION errors', async () => {
+    const interview = createGrpcInterview(
+      makeMockTransport(new ConnectError('service down', Code.Unavailable)),
+    );
+
+    await expect(
+      interview.createSession({ mode: 'TOPIC', topic: 'go concurrency', maxTurns: 3 }),
+    ).rejects.toMatchObject({
+      code: 'UNAVAILABLE',
+      message: 'Server unreachable. Check your connection and retry.',
+    });
   });
 });
