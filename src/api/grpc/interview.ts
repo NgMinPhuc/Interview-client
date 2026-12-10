@@ -1,4 +1,4 @@
-import { createClient, type Client, type Transport } from '@connectrpc/connect';
+import { Code, ConnectError, createClient, type Client, type Transport } from '@connectrpc/connect';
 import { GuardVerdict, NuggetLabel, type NuggetEvidence } from '../../gen/common/common_pb';
 import { CvFileFormat, CvService } from '../../gen/cv/cv_service_pb';
 import {
@@ -102,7 +102,20 @@ export function createGrpcInterview(transport: Transport): InterviewApi {
           ensureCvId(input.cvText, input.topic, signal),
           ensureJdId(input.jobDescription, input.topic, signal),
         ]);
-        const res = await client.startSession({ cvId, jdId }, { signal });
+        let res;
+        try {
+          res = await client.startSession({ cvId, jdId }, { signal });
+        } catch (err) {
+          const connectErr = ConnectError.from(err);
+          if (connectErr.code === Code.FailedPrecondition) {
+            const detail = connectErr.rawMessage.trim();
+            const message = detail
+              ? `Chủ đề này chưa có câu hỏi trong ngân hàng: ${detail}. Hãy chọn chủ đề khác.`
+              : 'Chủ đề này chưa có câu hỏi trong ngân hàng. Hãy chọn chủ đề khác.';
+            throw new ApiError('INVALID_ARGUMENT', message);
+          }
+          throw err;
+        }
         const firstCard = res.firstQuestion ? toCard(res.firstQuestion) : undefined;
         if (firstCard) openingCards.set(res.sessionId, firstCard);
         turnCounters.set(res.sessionId, 0);
