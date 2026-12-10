@@ -1,0 +1,603 @@
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useEffect, useId, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
+import { useApi } from '../../api/ApiProvider';
+import { describeError } from '../../api/errors';
+import type { CvProfile, CvSuggestion } from '../../api/types';
+import { useAuth } from '../../auth';
+import { AsciiSpinner, Badge, Button, EmptyState, ErrorBox, TextArea } from '../../ui';
+import { CandidateLayout } from './CandidateLayout';
+import { OnboardingGuide, type OnboardingStep } from './OnboardingGuide';
+
+const SAMPLE_JD = `Senior Backend Engineer (Go / PostgreSQL)
+- Design and maintain low-latency gRPC and REST microservices in Go.
+- Optimize PostgreSQL schemas, indexes, and query execution plans.
+- Build resilient distributed systems with Kafka/SQS, Redis caching, and OpenTelemetry.`;
+
+const CV_GUIDE_STEPS: OnboardingStep[] = [
+  {
+    title: 'Bước 1: Tải tệp CV hoặc dán nội dung',
+    description: 'Hỗ trợ tệp .txt, .md (tối đa 100 KB) hoặc dán trực tiếp nội dung CV vào ô bên trái.',
+  },
+  {
+    title: 'Bước 2: Dán JD mục tiêu (hoặc dùng JD mẫu)',
+    description: 'Thêm mô tả công việc ở cột bên phải để hệ thống đối chiếu kỹ năng sát vai trò ứng tuyển.',
+  },
+  {
+    title: 'Bước 3: Xem ma trận kỹ năng & gợi ý viết lại',
+    description: 'Mọi gợi ý viết lại đều bám sát kinh nghiệm thật trong CV và kèm trích dẫn nguồn.',
+  },
+];
+
+const MAX_CV_FILE_BYTES = 100 * 1024;
+const ALLOWED_CV_EXTENSIONS = ['.txt', '.md', '.text'];
+const ALLOWED_CV_MIME_TYPES = new Set(['', 'text/plain', 'text/markdown', 'text/x-markdown']);
+
+function validateCvFile(file: File): string | null {
+  const lowerName = file.name.toLowerCase();
+  const hasAllowedExt = ALLOWED_CV_EXTENSIONS.some((ext) => lowerName.endsWith(ext));
+  const hasAllowedMime = ALLOWED_CV_MIME_TYPES.has(file.type.toLowerCase());
+  if (!hasAllowedExt || !hasAllowedMime) {
+    return 'Unsupported file type. Choose a .txt, .md, or .text file.';
+  }
+  if (file.size > MAX_CV_FILE_BYTES) {
+    return 'CV file is too large (max 100 KB).';
+  }
+  return null;
+}
+
+type SkillLevel = CvProfile['skills'][number]['level'];
+
+const SKILL_CARD_STYLE: Record<SkillLevel, string> = {
+  STRONG: 'border-green/50 bg-green/10 text-fg',
+  PARTIAL: 'border-warn/50 bg-warn/10 text-fg',
+  GAP: 'border-danger/50 bg-danger/10 text-fg',
+};
+
+const SKILL_BADGE_TONE: Record<SkillLevel, 'accent' | 'warn' | 'danger'> = {
+  STRONG: 'accent',
+  PARTIAL: 'warn',
+  GAP: 'danger',
+};
+
+function SuggestionDiffCard({ suggestion }: { suggestion: CvSuggestion }) {
+  const [copied, setCopied] = useState(false);
+  const [sourcesOpen, setSourcesOpen] = useState(false);
+  const copyTimerRef = useRef<number | null>(null);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+    };
+  }, []);
+
+  const handleCopy = async () => {
+    if (!navigator.clipboard?.writeText) return;
+    try {
+      await navigator.clipboard.writeText(suggestion.rewritten);
+      if (!mountedRef.current) return;
+      setCopied(true);
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+      copyTimerRef.current = window.setTimeout(() => setCopied(false), 2000);
+    } catch {
+      // Clipboard API may be unavailable in restricted contexts.
+    }
+  };
+
+  return (
+    <article className="px-card space-y-4 p-5">
+      <header className="flex flex-wrap items-center justify-between gap-2 border-b-2 border-border pb-3">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <h3 className="m-0 font-sans text-sm font-semibold text-fg">{suggestion.section}</h3>
+          <Badge tone={suggestion.verdict === 'PASS' ? 'accent' : 'warn'}>
+            {suggestion.verdict}
+          </Badge>
+        </div>
+        <Button
+          type="button"
+          variant="ghost"
+          className="px-2.5 py-1 text-xs"
+          onClick={() => void handleCopy()}
+        >
+          {copied ? 'Copied' : 'Copy rewrite'}
+        </Button>
+      </header>
+
+      <div className="grid grid-cols-1 gap-3 xl:grid-cols-2">
+        <div className="border-2 border-danger/40 bg-danger/10 p-3.5">
+          <p className="m-0 font-sans text-[11px] font-semibold uppercase tracking-wider text-danger">
+            Original (Before)
+          </p>
+          <p className="m-0 mt-2 font-sans text-xs leading-relaxed text-fg/85">
+            {suggestion.original}
+          </p>
+        </div>
+
+        <div className="border-2 border-green/40 bg-green/10 p-3.5">
+          <p className="m-0 font-sans text-[11px] font-semibold uppercase tracking-wider text-green">
+            Suggested Rewrite (After)
+          </p>
+          <p className="m-0 mt-2 font-sans text-xs leading-relaxed text-fg">
+            {suggestion.rewritten}
+          </p>
+        </div>
+      </div>
+
+      {suggestion.sources.length > 0 ? (
+        <div className="border-t-2 border-border pt-3">
+          <button
+            type="button"
+            aria-expanded={sourcesOpen}
+            onClick={() => setSourcesOpen((prev) => !prev)}
+            className="inline-flex cursor-pointer items-center gap-1.5 font-sans text-xs font-medium text-muted hover:text-fg"
+          >
+            <span>{sourcesOpen ? 'Hide' : 'Show'} sources ({suggestion.sources.length})</span>
+          </button>
+
+          {sourcesOpen ? (
+            <ul className="m-0 mt-2.5 flex list-none flex-col gap-2 p-0">
+              {suggestion.sources.map((src, idx) => (
+                <li
+                  key={`${src.chunkId}-${idx}`}
+                  className="border-2 border-border bg-bg p-3 text-xs"
+                >
+                  <p className="m-0 flex flex-wrap items-center gap-1.5">
+                    <span className="font-semibold text-accent">{src.title}</span>
+                    <span aria-hidden="true" className="text-muted">
+                      /
+                    </span>
+                    <span className="font-mono text-[11px] text-muted">{src.headingPath}</span>
+                  </p>
+                  {src.snippet ? (
+                    <p className="m-0 mt-1.5 font-sans text-xs text-fg/90">{src.snippet}</p>
+                  ) : null}
+                </li>
+              ))}
+            </ul>
+          ) : null}
+        </div>
+      ) : null}
+    </article>
+  );
+}
+
+export function CvStudioPage() {
+  const api = useApi();
+  const { user, status: authStatus } = useAuth();
+  const queryClient = useQueryClient();
+  const fileInputId = useId();
+
+  const profileQueryKey = ['cv', 'profile', user?.id] as const;
+
+  const {
+    data: profile = null,
+    isLoading: loadingProfile,
+    error: profileQueryError,
+    refetch: refetchProfile,
+  } = useQuery({
+    queryKey: profileQueryKey,
+    queryFn: ({ signal }) => api.cv.getProfile({ signal }),
+    enabled: authStatus === 'authenticated' && Boolean(user?.id),
+  });
+
+  const [cvText, setCvText] = useState('');
+  const [cvFile, setCvFile] = useState<File | null>(null);
+  const [jdText, setJdText] = useState('');
+  const [uploading, setUploading] = useState(false);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+
+  const [suggestions, setSuggestions] = useState<CvSuggestion[]>([]);
+  const [streaming, setStreaming] = useState(false);
+  const [suggestError, setSuggestError] = useState<string | null>(null);
+
+  const suggestAbortRef = useRef<AbortController | null>(null);
+  const uploadAbortRef = useRef<AbortController | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const fileReadSeqRef = useRef(0);
+
+  useEffect(() => {
+    return () => {
+      suggestAbortRef.current?.abort();
+      uploadAbortRef.current?.abort();
+      fileReadSeqRef.current += 1;
+    };
+  }, []);
+
+  const handleFileChange = async (e: ChangeEvent<HTMLInputElement>) => {
+    const readSeq = ++fileReadSeqRef.current;
+    const file = e.target.files?.[0] ?? null;
+    if (!file) {
+      setCvFile(null);
+      return;
+    }
+
+    const validationError = validateCvFile(file);
+    if (validationError) {
+      setCvFile(null);
+      setUploadError(validationError);
+      e.target.value = '';
+      return;
+    }
+
+    setUploadError(null);
+    setCvFile(file);
+    if (typeof file.text === 'function') {
+      try {
+        const text = await file.text();
+        if (fileReadSeqRef.current === readSeq && text) {
+          setCvText(text);
+        }
+      } catch {
+        // File will still be uploaded via { file } if text() fails.
+      }
+    }
+  };
+
+  const handleUploadCv = async (e: FormEvent) => {
+    e.preventDefault();
+    uploadAbortRef.current?.abort();
+    const controller = new AbortController();
+    uploadAbortRef.current = controller;
+
+    setUploading(true);
+    setUploadError(null);
+    try {
+      const payload = cvFile ? { file: cvFile } : { text: cvText };
+      const updated = await api.cv.uploadCv(payload, { signal: controller.signal });
+      if (!controller.signal.aborted) {
+        queryClient.setQueryData(profileQueryKey, updated);
+        setCvText('');
+        setCvFile(null);
+        if (fileInputRef.current) {
+          fileInputRef.current.value = '';
+        }
+      }
+    } catch (err) {
+      if (!controller.signal.aborted) {
+        setUploadError(describeError(err));
+      }
+    } finally {
+      if (!controller.signal.aborted) {
+        setUploading(false);
+      }
+    }
+  };
+
+  const handleSuggest = async () => {
+    suggestAbortRef.current?.abort();
+    const controller = new AbortController();
+    suggestAbortRef.current = controller;
+
+    setSuggestions([]);
+    setSuggestError(null);
+    setStreaming(true);
+
+    try {
+      let jdId: string | undefined;
+      if (jdText.trim()) {
+        const created = await api.cv.createJd(jdText.trim(), { signal: controller.signal });
+        if (controller.signal.aborted) return;
+        jdId = created.jdId;
+      }
+
+      for await (const item of api.cv.suggestImprovements({ jdId }, { signal: controller.signal })) {
+        if (controller.signal.aborted) break;
+        setSuggestions((prev) => [...prev, item]);
+      }
+    } catch (err) {
+      if (!controller.signal.aborted) {
+        setSuggestError(describeError(err));
+      }
+    } finally {
+      if (!controller.signal.aborted) {
+        setStreaming(false);
+      }
+    }
+  };
+
+  const profileError = profileQueryError ? describeError(profileQueryError) : null;
+  const strongCount = profile?.skills.filter((s) => s.level === 'STRONG').length ?? 0;
+  const gapCount = profile?.gaps.length ?? 0;
+  const cvFormId = 'cv-studio-form';
+  const hasCvInput = Boolean(cvFile || cvText.trim());
+  const hasJdInput = Boolean(jdText.trim());
+
+  return (
+    <CandidateLayout>
+      <main className="flex flex-1 flex-col">
+        <div className="mx-auto w-full max-w-7xl flex-1 space-y-6 px-4 py-6 pb-24 sm:px-6 lg:py-8">
+          <header className="flex flex-wrap items-end justify-between gap-4 border-b border-border pb-5">
+            <div className="space-y-1">
+              <p className="m-0 font-sans text-xs font-semibold uppercase tracking-wider text-accent">
+                CV Studio
+              </p>
+              <h1 className="m-0 font-sans text-2xl font-bold tracking-tight text-fg sm:text-3xl">
+                CV Review Studio
+              </h1>
+              <p className="m-0 font-sans text-sm text-muted">
+                Tải CV và dán JD song song để phân tích khoảng trống kỹ năng và gợi ý viết lại không bịa đặt.
+              </p>
+            </div>
+
+            {profile ? (
+              <div className="flex flex-wrap items-center gap-2">
+                <Badge tone="accent">{strongCount} strong</Badge>
+                <Badge tone={gapCount > 0 ? 'warn' : 'neutral'}>{gapCount} gaps</Badge>
+              </div>
+            ) : null}
+          </header>
+
+          <OnboardingGuide
+            scope="cv"
+            heading="Hướng dẫn CV Studio"
+            steps={CV_GUIDE_STEPS}
+          />
+
+          {/* 3-step workflow strip for empty state */}
+          {!profile ? (
+            <ol
+              aria-label="Quy trình tối ưu CV"
+              className="m-0 grid list-none grid-cols-1 gap-3 p-0 sm:grid-cols-3"
+            >
+              {[
+                { n: '1', title: 'Tải tệp hoặc dán CV', desc: 'Nhập nội dung CV hiện tại của bạn.' },
+                { n: '2', title: 'Dán JD mục tiêu', desc: 'Tự dán JD hoặc bấm Dùng JD mẫu.' },
+                { n: '3', title: 'Phân tích & chỉnh sửa', desc: 'Nhận ma trận kỹ năng và gợi ý viết lại.' },
+              ].map((step) => (
+                <li key={step.n} className="cand-card flex items-start gap-3 p-4">
+                  <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-accent/15 text-xs font-bold text-accent">
+                    {step.n}
+                  </span>
+                  <div className="space-y-0.5">
+                    <p className="m-0 text-xs font-semibold text-fg">{step.title}</p>
+                    <p className="m-0 text-[11px] text-muted">{step.desc}</p>
+                  </div>
+                </li>
+              ))}
+            </ol>
+          ) : null}
+
+          {/* 2-column parallel CV & JD input form */}
+          <form id={cvFormId} onSubmit={handleUploadCv} className="space-y-4">
+            {uploadError ? <ErrorBox message={uploadError} /> : null}
+
+            <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+              {/* Step 1: CV */}
+              <div className="cand-card space-y-4 p-5">
+                <div className="space-y-0.5 border-b border-border pb-3">
+                  <span className="text-[11px] font-semibold uppercase tracking-wider text-accent">
+                    Bước 1
+                  </span>
+                  <h2 className="m-0 font-sans text-base font-semibold text-fg">
+                    CV của bạn
+                  </h2>
+                  <p className="m-0 font-sans text-xs text-muted">
+                    Tải tệp .txt / .md (tối đa 100 KB) hoặc dán trực tiếp nội dung CV.
+                  </p>
+                </div>
+
+                <div className="flex flex-col gap-1.5">
+                  <label
+                    htmlFor={fileInputId}
+                    className="font-sans text-xs font-semibold text-muted"
+                  >
+                    CV file (.txt, .md)
+                  </label>
+                  <input
+                    ref={fileInputRef}
+                    id={fileInputId}
+                    type="file"
+                    accept=".txt,.md,.text"
+                    onChange={handleFileChange}
+                    className="font-sans text-xs text-fg file:mr-3 file:cursor-pointer file:rounded-md file:border file:border-border file:bg-elevated file:px-3 file:py-1.5 file:font-sans file:text-xs file:font-medium file:text-fg hover:file:border-border-strong"
+                  />
+                  {cvFile ? (
+                    <span className="font-mono text-xs text-muted">Selected: {cvFile.name}</span>
+                  ) : null}
+                </div>
+
+                <TextArea
+                  label={profile ? 'Update CV' : 'Upload CV'}
+                  value={cvText}
+                  onChange={(e) => {
+                    setCvText(e.target.value);
+                    if (cvFile) setCvFile(null);
+                  }}
+                  rows={6}
+                  placeholder="Paste your CV text here..."
+                />
+              </div>
+
+              {/* Step 2: JD */}
+              <div className="cand-card flex flex-col justify-between space-y-4 p-5">
+                <div className="space-y-4">
+                  <div className="flex items-start justify-between gap-2 border-b border-border pb-3">
+                    <div className="space-y-0.5">
+                      <span className="text-[11px] font-semibold uppercase tracking-wider text-accent">
+                        Bước 2
+                      </span>
+                      <h2 className="m-0 font-sans text-base font-semibold text-fg">
+                        Mô tả công việc (JD)
+                      </h2>
+                      <p className="m-0 font-sans text-xs text-muted">
+                        Dán JD mục tiêu để gợi ý viết lại sát yêu cầu tuyển dụng.
+                      </p>
+                    </div>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      className="shrink-0 px-2.5 py-1 text-xs"
+                      onClick={() => setJdText(SAMPLE_JD)}
+                    >
+                      Dùng JD mẫu
+                    </Button>
+                  </div>
+
+                  <TextArea
+                    label="Target Job Description (optional)"
+                    value={jdText}
+                    onChange={(e) => setJdText(e.target.value)}
+                    rows={8}
+                    placeholder="Paste a target job description to tailor rewrite suggestions..."
+                  />
+                </div>
+
+                <p className="m-0 text-[11px] text-muted">
+                  Minh bạch dữ liệu: hệ thống chỉ dùng nội dung bạn cung cấp để phân tích và không bịa thêm kinh nghiệm.
+                </p>
+              </div>
+            </div>
+          </form>
+
+          <section
+            aria-label="CV Review Studio workspace"
+            className="grid grid-cols-1 items-start gap-6 lg:grid-cols-12"
+          >
+            {/* Left pane: Skill Matrix + Missing Gaps */}
+            <div className="space-y-6 lg:col-span-5">
+
+              {/* Extracted Skill Matrix */}
+              <section aria-label="Skill Matrix" className="px-card space-y-4 p-5">
+                <div className="flex items-center justify-between gap-2">
+                  <h2 className="m-0 font-sans text-base font-semibold text-fg">Skill Matrix</h2>
+                  {profile ? (
+                    <span className="font-mono text-xs text-muted">
+                      {profile.skills.length} detected
+                    </span>
+                  ) : null}
+                </div>
+
+                {loadingProfile ? (
+                  <div className="py-6 text-center">
+                    <AsciiSpinner label="Loading CV profile" />
+                  </div>
+                ) : profileError ? (
+                  <ErrorBox message={profileError} onRetry={() => void refetchProfile()} />
+                ) : profile ? (
+                  <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                    {profile.skills.map((s) => (
+                      <div
+                        key={s.skillId}
+                        className={`flex items-center justify-between gap-2 border-2 px-3 py-2.5 ${SKILL_CARD_STYLE[s.level]}`}
+                      >
+                        <span className="truncate font-mono text-xs font-medium text-fg">
+                          {s.skillId}
+                        </span>
+                        <Badge tone={SKILL_BADGE_TONE[s.level]}>{s.level}</Badge>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <EmptyState
+                    title="No CV uploaded"
+                    hint="Upload or paste your CV above to generate your skill matrix."
+                  />
+                )}
+              </section>
+
+              {/* Missing Gaps Checklist */}
+              {profile && profile.gaps.length > 0 ? (
+                <section aria-label="Missing gaps checklist" className="px-card space-y-3 p-5">
+                  <div className="flex items-center justify-between gap-2">
+                    <h2 className="m-0 font-sans text-base font-semibold text-fg">Missing Gaps</h2>
+                    <Badge tone="warn">{profile.gaps.length} to address</Badge>
+                  </div>
+                  <ul className="m-0 flex list-none flex-col gap-2 p-0">
+                    {profile.gaps.map((gap) => (
+                      <li
+                        key={gap}
+                        className="flex items-center gap-2.5 border-2 border-border bg-bg px-3 py-2 text-xs text-fg"
+                      >
+                        <span
+                          aria-hidden="true"
+                          className="inline-block h-2 w-2 shrink-0 bg-warn"
+                        />
+                        <span className="font-mono text-xs">{gap}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              ) : null}
+            </div>
+
+            {/* Right pane: Side-by-Side Diff Review Board */}
+            <section
+              aria-label="Side-by-side diff review board"
+              className="space-y-4 lg:col-span-7"
+            >
+              <div className="px-card flex flex-wrap items-center justify-between gap-3 p-5">
+                <div className="space-y-0.5">
+                  <h2 className="m-0 font-sans text-base font-semibold text-fg">
+                    Diff Review Board
+                  </h2>
+                  <p className="m-0 font-sans text-xs text-muted">
+                    Stream RAG-grounded bullet rewrites comparing your original text against suggested improvements.
+                  </p>
+                </div>
+                <Button
+                  type="button"
+                  variant="primary"
+                  loading={streaming}
+                  onClick={() => void handleSuggest()}
+                  className="text-xs"
+                >
+                  Suggest improvements
+                </Button>
+              </div>
+
+              {suggestError ? <ErrorBox message={suggestError} /> : null}
+
+              <div aria-live="polite" className="space-y-4">
+                {suggestions.length > 0 ? (
+                  suggestions.map((sug, idx) => (
+                    <SuggestionDiffCard key={`${sug.section}-${idx}`} suggestion={sug} />
+                  ))
+                ) : streaming ? (
+                  <div className="px-card py-12 text-center">
+                    <AsciiSpinner label="Generating rewrite suggestions" />
+                  </div>
+                ) : (
+                  <div className="px-card p-8">
+                    <EmptyState
+                      title="Ready for review"
+                      hint="Click 'Suggest improvements' to stream side-by-side CV bullet rewrites with knowledge-base citations."
+                    />
+                  </div>
+                )}
+              </div>
+            </section>
+          </section>
+        </div>
+        {/* Sticky bottom readiness & action bar */}
+        <div className="sticky bottom-0 z-10 border-t border-border bg-surface/95 px-4 py-3 backdrop-blur sm:px-6">
+          <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <span className="font-medium text-muted">Trạng thái:</span>
+              <Badge tone={hasCvInput ? 'accent' : 'neutral'}>
+                CV: {hasCvInput ? 'Sẵn sàng' : 'Chưa nhập'}
+              </Badge>
+              <Badge tone={hasJdInput ? 'accent' : 'neutral'}>
+                JD: {hasJdInput ? 'Đã nhập' : 'Tuỳ chọn'}
+              </Badge>
+            </div>
+            <Button
+              type="submit"
+              form={cvFormId}
+              variant="primary"
+              loading={uploading}
+              className="px-4 py-2 text-xs"
+            >
+              Save CV
+            </Button>
+          </div>
+        </div>
+      </main>
+    </CandidateLayout>
+  );
+}

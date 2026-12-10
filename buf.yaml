@@ -1,0 +1,12 @@
+version: v2
+modules:
+  # Synced copy of Interview-proto (see scripts/sync-proto.sh); never edit by hand.
+  - path: proto/shared
+lint:
+  use:
+    - STANDARD
+  except:
+    - PACKAGE_VERSION_SUFFIX
+breaking:
+  use:
+    - FILE

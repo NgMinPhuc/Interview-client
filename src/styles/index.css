@@ -1,0 +1,406 @@
+@import "tailwindcss";
+
+/* Production Dark Pixel design tokens — restrained palette, crisp 2px borders, hard pixel shadows. */
+:root {
+  color-scheme: dark;
+  --px-bg: #0e0f12;
+  --px-surface: #15171c;
+  --px-elevated: #1e2129;
+  --px-border: #2c303b;
+  --px-border-strong: #464c5e;
+  --px-fg: #f3f4f6;
+  --px-muted: #8b91a1;
+  --px-accent: #818cf8;
+  --px-on-accent: #0b0c10;
+  --px-green: #34d399;
+  --px-warn: #fbbf24;
+  --px-danger: #f87171;
+  --px-shadow: #050507;
+}
+
+@theme inline {
+  --color-bg: var(--px-bg);
+  --color-surface: var(--px-surface);
+  --color-elevated: var(--px-elevated);
+  --color-border: var(--px-border);
+  --color-border-strong: var(--px-border-strong);
+  --color-fg: var(--px-fg);
+  --color-muted: var(--px-muted);
+  --color-accent: var(--px-accent);
+  --color-on-accent: var(--px-on-accent);
+  --color-green: var(--px-green);
+  --color-warn: var(--px-warn);
+  --color-danger: var(--px-danger);
+  --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-display: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-pixel: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --radius-*: initial;
+}
+
+@layer base {
+  * {
+    border-radius: 0;
+    border-color: var(--px-border);
+  }
+  html {
+    font-size: 18px;
+  }
+  html,
+  body,
+  #root {
+    height: 100%;
+    font-family: var(--font-sans);
+  }
+  body {
+    margin: 0;
+    background-color: var(--px-bg);
+    color: var(--px-fg);
+    font-family: var(--font-sans);
+    font-size: 1rem;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+  ::selection {
+    background: var(--px-accent);
+    color: var(--px-on-accent);
+  }
+  :focus-visible {
+    outline: 2px solid var(--px-accent);
+    outline-offset: 2px;
+  }
+  button,
+  input,
+  select,
+  textarea {
+    font: inherit;
+  }
+  ::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+  ::-webkit-scrollbar-track {
+    background: var(--px-bg);
+  }
+  ::-webkit-scrollbar-thumb {
+    background: var(--px-border);
+    border: 2px solid var(--px-bg);
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: var(--px-border-strong);
+  }
+}
+
+.px-grid-bg {
+  background-image: radial-gradient(rgba(255, 255, 255, 0.055) 1px, transparent 1px);
+  background-size: 20px 20px;
+}
+
+.px-card {
+  border: 2px solid var(--px-border);
+  background: var(--px-surface);
+  box-shadow: 4px 4px 0 0 var(--px-shadow);
+}
+
+.px-card-sm {
+  border: 2px solid var(--px-border);
+  background: var(--px-surface);
+  box-shadow: 2px 2px 0 0 var(--px-shadow);
+}
+
+.px-btn-press {
+  box-shadow: 3px 3px 0 0 var(--px-shadow);
+  transition: transform 80ms steps(2), box-shadow 80ms steps(2), background-color 120ms ease, border-color 120ms ease;
+}
+.px-btn-press:active:not(:disabled) {
+  transform: translate(2px, 2px);
+  box-shadow: 1px 1px 0 0 var(--px-shadow);
+}
+
+@keyframes px-blink {
+  50% {
+    opacity: 0;
+  }
+}
+
+.term-cursor {
+  display: inline-block;
+  width: 0.55em;
+  height: 1em;
+  vertical-align: text-bottom;
+  background: var(--px-accent);
+  animation: px-blink 1s steps(1) infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .term-cursor {
+    animation: none;
+  }
+}
+
+/* ==========================================================================
+   Admin Console Design System (Plan 041 — warm editorial dark + smooth motion)
+   Scoped to .admin-shell so candidate pages keep their existing theme.
+   ========================================================================== */
+.admin-shell {
+  --px-bg: #181715;
+  --px-surface: #21201d;
+  --px-elevated: #2a2824;
+  --px-border: #36332e;
+  --px-border-strong: #4d4942;
+  --px-fg: #f0ece4;
+  --px-muted: #a8a298;
+  --px-accent: #7ec4a7;
+  --px-on-accent: #131c18;
+  --px-green: #6ee7b7;
+  --px-warn: #eab367;
+  --px-danger: #e58a82;
+  --px-shadow: rgba(0, 0, 0, 0.32);
+
+  --adm-radius-sm: 6px;
+  --adm-radius-md: 10px;
+  --adm-radius-lg: 14px;
+  --adm-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.24);
+  --adm-shadow-md: 0 2px 6px rgba(0, 0, 0, 0.26), 0 10px 28px rgba(0, 0, 0, 0.16);
+  --adm-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --adm-ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.admin-shell .adm-panel {
+  border: 1px solid var(--px-border);
+  border-radius: var(--adm-radius-lg);
+  background: var(--px-surface);
+  box-shadow: var(--adm-shadow-md);
+}
+
+.admin-shell .adm-card {
+  border: 1px solid var(--px-border);
+  border-radius: var(--adm-radius-md);
+  background: var(--px-surface);
+  box-shadow: var(--adm-shadow-sm);
+  transition: border-color 180ms var(--adm-ease-out), transform 180ms var(--adm-ease-out), background-color 180ms ease;
+}
+
+.admin-shell .adm-card-interactive:hover {
+  border-color: var(--px-border-strong);
+  transform: translateY(-1px);
+}
+
+.admin-shell button,
+.admin-shell input,
+.admin-shell select,
+.admin-shell textarea {
+  border-radius: var(--adm-radius-sm);
+}
+
+.admin-shell .px-btn-press {
+  box-shadow: var(--adm-shadow-sm);
+  border-width: 1px;
+  transition: transform 140ms var(--adm-ease-spring), background-color 150ms ease, border-color 150ms ease, opacity 150ms ease;
+}
+
+.admin-shell .px-btn-press:active:not(:disabled) {
+  transform: scale(0.98);
+  box-shadow: none;
+}
+
+.admin-shell table {
+  border-collapse: separate;
+  border-spacing: 0;
+}
+
+.admin-shell .adm-badge-pill {
+  border-radius: 9999px;
+}
+
+@keyframes adm-rise {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes adm-bar-x {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+@keyframes adm-bar-y {
+  from {
+    transform: scaleY(0);
+  }
+  to {
+    transform: scaleY(1);
+  }
+}
+
+@keyframes adm-sheen {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+.adm-rise {
+  animation: adm-rise 240ms var(--adm-ease-out) both;
+}
+
+.adm-bar-grow-x {
+  transform-origin: left center;
+  animation: adm-bar-x 420ms var(--adm-ease-out) both;
+}
+
+.adm-bar-grow-y {
+  transform-origin: center bottom;
+  animation: adm-bar-y 420ms var(--adm-ease-out) both;
+}
+
+.adm-skeleton {
+  border-radius: var(--adm-radius-sm);
+  background: linear-gradient(
+    90deg,
+    var(--px-elevated) 25%,
+    var(--px-border) 50%,
+    var(--px-elevated) 75%
+  );
+  background-size: 200% 100%;
+  animation: adm-sheen 1.4s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .adm-rise,
+  .adm-bar-grow-x,
+  .adm-bar-grow-y,
+  .adm-skeleton,
+  .admin-shell .animate-spin {
+    animation: none !important;
+  }
+  .admin-shell .adm-card,
+  .admin-shell .px-btn-press {
+    transition: none !important;
+  }
+  .admin-shell .adm-card-interactive:hover {
+    transform: none !important;
+  }
+}
+
+/* ==========================================================================
+   Candidate UI Design System (Plan 006 — light-first + dark mode via tokens)
+   Scoped to .candidate-shell so .admin-shell stays untouched.
+   ========================================================================== */
+.candidate-shell {
+  color-scheme: light;
+  --px-bg: #f6f7fb;
+  --px-surface: #ffffff;
+  --px-elevated: #eef2f7;
+  --px-border: #e2e8f0;
+  --px-border-strong: #cbd5e1;
+  --px-fg: #0f172a;
+  --px-muted: #475569;
+  --px-accent: #1d4ed8;
+  --px-on-accent: #ffffff;
+  --px-green: #059669;
+  --px-warn: #d97706;
+  --px-danger: #dc2626;
+  --px-shadow: rgba(15, 23, 42, 0.08);
+  --cand-hero-bg: #0f172a;
+  --cand-hero-surface: #1e293b;
+  --cand-hero-fg: #f8fafc;
+  --cand-hero-muted: #94a3b8;
+  --cand-radius-sm: 8px;
+  --cand-radius-md: 12px;
+  --cand-radius-lg: 16px;
+}
+
+.candidate-shell[data-theme='dark'] {
+  color-scheme: dark;
+  --px-bg: #0b1120;
+  --px-surface: #111827;
+  --px-elevated: #1e293b;
+  --px-border: #1f2937;
+  --px-border-strong: #334155;
+  --px-fg: #f1f5f9;
+  --px-muted: #94a3b8;
+  --px-accent: #3b82f6;
+  --px-on-accent: #ffffff;
+  --px-green: #34d399;
+  --px-warn: #fbbf24;
+  --px-danger: #f87171;
+  --px-shadow: rgba(0, 0, 0, 0.35);
+  --cand-hero-bg: #172554;
+  --cand-hero-surface: #1e3a8a;
+  --cand-hero-fg: #f8fafc;
+  --cand-hero-muted: #bfdbfe;
+}
+
+.candidate-shell .cand-card {
+  border: 1px solid var(--px-border);
+  border-radius: var(--cand-radius-lg);
+  background: var(--px-surface);
+  box-shadow: 0 1px 3px var(--px-shadow);
+  transition: border-color 180ms ease, transform 180ms ease, box-shadow 180ms ease;
+}
+
+.candidate-shell .cand-card-hover:hover {
+  border-color: var(--px-border-strong);
+  transform: translateY(-2px);
+  box-shadow: 0 10px 24px var(--px-shadow);
+}
+
+.candidate-shell .cand-hero-backdrop {
+  background-image:
+    radial-gradient(600px circle at 82% 18%, rgba(59, 130, 246, 0.12), transparent 60%),
+    radial-gradient(500px circle at 12% 80%, rgba(16, 185, 129, 0.08), transparent 55%);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .candidate-shell .cand-card {
+    transition: none;
+  }
+  .candidate-shell .cand-card-hover:hover {
+    transform: none;
+  }
+}
+
+.candidate-shell .cand-hero {
+  border-radius: var(--cand-radius-lg);
+  background: var(--cand-hero-bg);
+  color: var(--cand-hero-fg);
+  box-shadow: 0 8px 24px var(--px-shadow);
+}
+
+.candidate-shell .px-card,
+.candidate-shell .px-card-sm {
+  border: 1px solid var(--px-border);
+  border-radius: var(--cand-radius-md);
+  background: var(--px-surface);
+  box-shadow: 0 1px 3px var(--px-shadow);
+}
+
+.candidate-shell button,
+.candidate-shell input,
+.candidate-shell select,
+.candidate-shell textarea {
+  border-radius: var(--cand-radius-sm);
+}
+
+.candidate-shell .px-btn-press {
+  border-width: 1px;
+  box-shadow: 0 1px 2px var(--px-shadow);
+  transition: background-color 150ms ease, border-color 150ms ease, transform 120ms ease;
+}
+
+.candidate-shell .px-btn-press:active:not(:disabled) {
+  transform: scale(0.98);
+  box-shadow: none;
+}
