@@ -5,7 +5,9 @@ import { useAuth } from '../../auth';
 import { Button, ErrorBox, TextField } from '../../ui';
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const MIN_PASSWORD_LENGTH = 8;
+const MIN_PASSWORD_BYTES = 8;
+const MAX_PASSWORD_BYTES = 72;
+const PASSWORD_HINT = '8–72 bytes, no spaces, with uppercase, number, and symbol.';
 const DEFAULT_REDIRECT = '/app';
 const SAFE_ORIGIN = 'https://mockterm.invalid';
 
@@ -50,6 +52,23 @@ function buildAuthLink(path: '/login' | '/register', rawNext: string | null): st
 function validateEmail(email: string): string | undefined {
   if (!EMAIL_PATTERN.test(email.trim())) {
     return 'Enter a valid email address.';
+  }
+  return undefined;
+}
+
+function validatePassword(password: string): string | undefined {
+  const bytes = new TextEncoder().encode(password).byteLength;
+  if (bytes < MIN_PASSWORD_BYTES) {
+    return `Password needs at least ${MIN_PASSWORD_BYTES} bytes.`;
+  }
+  if (bytes > MAX_PASSWORD_BYTES) {
+    return `Password must be at most ${MAX_PASSWORD_BYTES} bytes.`;
+  }
+  if (/\s/.test(password)) {
+    return 'Password cannot contain spaces.';
+  }
+  if (!/[A-Z]/.test(password) || !/[0-9]/.test(password) || !/[^A-Za-z0-9\s]/.test(password)) {
+    return 'Password needs an uppercase letter, a number, and a symbol.';
   }
   return undefined;
 }
@@ -341,10 +360,7 @@ export function RegisterPage() {
     const errors: RegisterErrors = {
       fullName: fullName.trim().length === 0 ? 'Enter your full name.' : undefined,
       email: validateEmail(email),
-      password:
-        password.length < MIN_PASSWORD_LENGTH
-          ? `Password needs at least ${MIN_PASSWORD_LENGTH} characters.`
-          : undefined,
+      password: validatePassword(password),
     };
     if (errors.fullName || errors.email || errors.password) {
       setFieldErrors(errors);
@@ -404,8 +420,8 @@ export function RegisterPage() {
           label="Password"
           type="password"
           autoComplete="new-password"
-          placeholder="At least 8 characters"
-          hint="At least 8 characters."
+          placeholder="e.g. MockTerm1!"
+          hint={PASSWORD_HINT}
           value={password}
           error={fieldErrors.password}
           onChange={(e) => {
