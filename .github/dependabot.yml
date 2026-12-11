@@ -8,3 +8,8 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    ignore:
+      # typescript-eslint@8.75.0 peer-depends on typescript >=4.8.4 <6.1.0;
+      # defer major TypeScript bumps (7.x) until typescript-eslint adds TS 7 support.
+      - dependency-name: typescript
+        update-types: ["version-update:semver-major"]
