@@ -8,6 +8,7 @@ import { toBuildJob, toBuildJobStatus, toKbCard } from './interviewMappers';
 import { nextPageToken, pageRequest } from './mappers';
 
 const DEFAULT_CARDS_PAGE_SIZE = 50;
+const MAX_CARDS_PAGE_SIZE = 100;
 const REJECTED_TARGET_MATCHES = 50;
 const MAX_REJECTED_SCAN_PAGES = 10;
 const MAX_TRACKED_JOBS = 20;
@@ -103,6 +104,7 @@ export function createGrpcAdminKb(transport: Transport): AdminKbApi {
       call(async () => {
         const pageSize = filter?.pageSize ?? DEFAULT_CARDS_PAGE_SIZE;
         if (filter?.status === 'REJECTED') {
+          const scanPageSize = filter.pageSize ?? MAX_CARDS_PAGE_SIZE;
           const matched: KbCard[] = [];
           let token = filter.cursor ?? '';
           let next: string | undefined;
@@ -112,7 +114,7 @@ export function createGrpcAdminKb(transport: Transport): AdminKbApi {
               {
                 skillId: filter.skillId ?? '',
                 includeRejected: true,
-                page: pageRequest(pageSize, token),
+                page: pageRequest(scanPageSize, token),
               },
               { signal: opts?.signal },
             );

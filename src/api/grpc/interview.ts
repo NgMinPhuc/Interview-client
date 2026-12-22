@@ -47,6 +47,14 @@ const GUARD_NOTICE: Partial<Record<GuardVerdict, string>> = {
   [GuardVerdict.INJECTION]: 'Answer was flagged by the input safety guard.',
 };
 
+function isGuardBlocked(res: SubmitAnswerResponse): boolean {
+  const verdict =
+    res.guardVerdict !== GuardVerdict.UNSPECIFIED
+      ? res.guardVerdict
+      : (res.grading?.guardVerdict ?? GuardVerdict.UNSPECIFIED);
+  return verdict !== GuardVerdict.UNSPECIFIED && verdict !== GuardVerdict.PASS;
+}
+
 function formatTurnFeedback(res: SubmitAnswerResponse): string {
   const lines: string[] = [];
   const guardMsg = GUARD_NOTICE[res.guardVerdict] ?? GUARD_NOTICE[res.grading?.guardVerdict ?? GuardVerdict.UNSPECIFIED];
@@ -180,7 +188,7 @@ export function createGrpcInterview(transport: Transport): InterviewApi {
         const id = res.sessionId || sessionId;
         const startedAt = timestampToIso(res.startedAt);
         const meta = readSessionMeta(id);
-        turnCounters.set(id, res.turnCount);
+        turnCounters.set(id, Math.max(turnCounters.get(id) ?? 0, res.turnCount));
         const session: Session = {
           id,
           mode: meta?.mode,
@@ -223,12 +231,17 @@ export function createGrpcInterview(transport: Transport): InterviewApi {
       if (feedback) {
         yield { type: 'feedback_delta', text: feedback };
       }
+      const guardBlocked = isGuardBlocked(res);
+      const hasGradedNuggets = (res.grading?.nuggets?.length ?? 0) > 0;
       const action = res.isCompleted
         ? 'stop'
         : res.nextQuestion
           ? toNextAction(res.nextQuestion.policyAction)
           : 'advance';
-      const score = res.grading?.updatedScore ? toScorePercent(res.grading.updatedScore.mean) : undefined;
+      const score =
+        (!guardBlocked || hasGradedNuggets) && res.grading?.updatedScore
+          ? toScorePercent(res.grading.updatedScore.mean)
+          : undefined;
       const sources = (res.grading?.retrievedSources ?? []).map(toSource);
       yield {
         type: 'next',
@@ -238,6 +251,7 @@ export function createGrpcInterview(transport: Transport): InterviewApi {
         stateVersion: turnNo + 1,
         score,
         sources,
+        guardBlocked,
       };
     },
 
@@ -264,7 +278,7 @@ export function createGrpcInterview(transport: Transport): InterviewApi {
         const id = res.sessionId || sessionId;
         const startedAt = timestampToIso(res.startedAt);
         const meta = readSessionMeta(id);
-        turnCounters.set(id, res.turnCount);
+        turnCounters.set(id, Math.max(turnCounters.get(id) ?? 0, res.turnCount));
         const session: Session = {
           id,
           mode: meta?.mode,

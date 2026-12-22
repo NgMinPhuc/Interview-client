@@ -398,4 +398,39 @@ describe('AdminPage', () => {
     await within(statsSection).findByText('Sessions');
     expect(within(statsSection).getByText('Sessions').closest('div')).toHaveTextContent('—');
   });
+
+  it('C16: shows loading spinner instead of stale rows when switching KB card status filter', async () => {
+    const user = userEvent.setup();
+    const ctx = createTestApi();
+    let resolveRejected!: (value: Awaited<ReturnType<typeof ctx.api.admin.listCards>>) => void;
+    const rejectedPending = new Promise<Awaited<ReturnType<typeof ctx.api.admin.listCards>>>((resolve) => {
+      resolveRejected = resolve;
+    });
+    vi.spyOn(ctx.api.admin, 'listCards')
+      .mockResolvedValueOnce({
+        items: [
+          {
+            id: 'card_active_1',
+            skillId: 'go.concurrency',
+            question: 'Active question',
+            nuggets: ['n1'],
+            status: 'ACTIVE',
+            verified: true,
+          },
+        ],
+        nextCursor: undefined,
+        totalSize: 1,
+      })
+      .mockReturnValueOnce(rejectedPending);
+
+    await renderAdmin({ ctx, route: '/admin/kb' });
+    expect(await screen.findByText('card_active_1')).toBeInTheDocument();
+
+    await user.selectOptions(screen.getByLabelText(/Filter by status/), 'REJECTED');
+    expect(await screen.findByText(/Loading KB cards/i)).toBeInTheDocument();
+    expect(screen.queryByText('card_active_1')).not.toBeInTheDocument();
+
+    resolveRejected({ items: [], nextCursor: undefined });
+    expect(await screen.findByText('No matching cards')).toBeInTheDocument();
+  });
 });

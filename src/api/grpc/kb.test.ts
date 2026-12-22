@@ -63,11 +63,13 @@ describe('createGrpcAdminKb', () => {
     expect(page.totalSize).toBe(9771);
   });
 
-  it('M1: listCards with status=REJECTED scans bounded pages and marks partial when limit reached', async () => {
+  it('M1: listCards with status=REJECTED scans bounded pages with max page_size=100 and marks partial when limit reached', async () => {
     let calls = 0;
-    const unary = vi.fn(async (method: { localName: string }) => {
+    const requestedPageSizes: number[] = [];
+    const unary = vi.fn(async (method: { localName: string }, _s: unknown, _t: unknown, _h: unknown, req: { page?: { pageSize?: number } }) => {
       if (method.localName === 'listCards') {
         calls += 1;
+        requestedPageSizes.push(req.page?.pageSize ?? 0);
         return {
           message: {
             cards: [makeCard(`a-${calls}`, false), makeCard(`r-${calls}`, true)],
@@ -81,6 +83,7 @@ describe('createGrpcAdminKb', () => {
 
     const page = await kb.listCards({ status: 'REJECTED' });
     expect(calls).toBe(10);
+    expect(requestedPageSizes.every((size) => size === 100)).toBe(true);
     expect(page.items).toHaveLength(10);
     expect(page.items.every((c) => c.status === 'REJECTED')).toBe(true);
     expect(page.nextCursor).toBe('tok-11');
