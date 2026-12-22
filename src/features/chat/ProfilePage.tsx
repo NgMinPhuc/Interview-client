@@ -28,7 +28,7 @@ function getInitials(fullName: string): string {
 
 const QUICK_ACTIONS = [
   {
-    to: '/app',
+    to: '/app/interview',
     title: 'Start Topic Interview',
     description: 'Practice technical questions with live streaming RAG-grounded feedback.',
     cta: 'Open Interview Chat',

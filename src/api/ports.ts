@@ -66,7 +66,7 @@ export interface InterviewApi {
 export interface CvApi {
   uploadCv(input: { text: string } | { file: File }, opts?: CallOptions): Promise<CvProfile>;
   createJd(text: string, opts?: CallOptions): Promise<{ jdId: string }>;
-  getProfile(opts?: CallOptions): Promise<CvProfile | null>;
+  getProfile(opts?: CallOptions & { jdId?: string }): Promise<CvProfile | null>;
   suggestImprovements(
     input: { jdId?: string },
     opts?: CallOptions,
@@ -76,13 +76,15 @@ export interface CvApi {
 export interface CardFilter {
   skillId?: string;
   status?: KbCard['status'];
+  pageSize?: number;
+  cursor?: string;
 }
 
 export interface AdminApi {
   listUsers(input?: { search?: string }, opts?: CallOptions): Promise<User[]>;
   setRole(userId: string, role: Role, opts?: CallOptions): Promise<User>;
   setStatus(userId: string, status: UserStatus, opts?: CallOptions): Promise<User>;
-  listCards(filter?: CardFilter, opts?: CallOptions): Promise<KbCard[]>;
+  listCards(filter?: CardFilter, opts?: CallOptions): Promise<Page<KbCard>>;
   rejectCard(cardId: string, opts?: CallOptions): Promise<KbCard>;
   listBuildJobs(opts?: CallOptions): Promise<BuildJob[]>;
   startBuildJob(skillIds: string[], opts?: CallOptions): Promise<BuildJob>;

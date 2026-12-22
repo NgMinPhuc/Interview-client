@@ -1,6 +1,5 @@
 import { useState } from 'react';
-import { useAuth } from '../../auth';
-import { Badge, Button, DataTable, type Column } from '../../ui';
+import { Badge, Button, EmptyState } from '../../ui';
 import { CandidateLayout } from './CandidateLayout';
 
 type BillingCycle = 'monthly' | 'annual';
@@ -63,51 +62,7 @@ const PLANS: PlanOption[] = [
   },
 ];
 
-interface InvoiceRow {
-  id: string;
-  date: string;
-  plan: string;
-  amount: string;
-  status: 'Paid';
-}
-
-const MOCK_INVOICES: InvoiceRow[] = [
-  { id: 'INV-2026-004', date: 'Nov 01, 2026', plan: 'Pro (Monthly)', amount: '$19.00', status: 'Paid' },
-  { id: 'INV-2026-003', date: 'Oct 01, 2026', plan: 'Pro (Monthly)', amount: '$19.00', status: 'Paid' },
-  { id: 'INV-2026-002', date: 'Sep 01, 2026', plan: 'Pro (Monthly)', amount: '$19.00', status: 'Paid' },
-  { id: 'INV-2026-001', date: 'Aug 01, 2026', plan: 'Free', amount: '$0.00', status: 'Paid' },
-];
-
-const INVOICE_COLUMNS: Column<InvoiceRow>[] = [
-  {
-    key: 'id',
-    header: 'Invoice',
-    render: (row) => <span className="font-mono text-xs text-fg">{row.id}</span>,
-  },
-  {
-    key: 'date',
-    header: 'Date',
-    render: (row) => <span className="font-sans text-xs text-muted">{row.date}</span>,
-  },
-  {
-    key: 'plan',
-    header: 'Plan',
-    render: (row) => <span className="font-sans text-xs text-fg">{row.plan}</span>,
-  },
-  {
-    key: 'amount',
-    header: 'Amount',
-    render: (row) => <span className="font-mono text-xs text-fg">{row.amount}</span>,
-  },
-  {
-    key: 'status',
-    header: 'Status',
-    render: (row) => <Badge tone="accent">{row.status}</Badge>,
-  },
-];
-
 export function PaymentPage() {
-  const { user } = useAuth();
   const [billingCycle, setBillingCycle] = useState<BillingCycle>('monthly');
   const [currentPlan, setCurrentPlan] = useState<PlanId>('free');
   const [notice, setNotice] = useState<string | null>(null);
@@ -283,32 +238,12 @@ export function PaymentPage() {
                 <h2 className="m-0 font-sans text-base font-semibold text-fg">
                   Saved Payment Method
                 </h2>
-                <Badge tone="neutral">Default</Badge>
               </div>
 
-              <div className="flex items-center justify-between gap-3 border-2 border-border bg-bg p-4">
-                <div className="space-y-1">
-                  <p className="m-0 font-sans text-sm font-semibold text-fg">
-                    Visa •••• 4242
-                  </p>
-                  <p className="m-0 font-mono text-xs text-muted">Expires 08/2028</p>
-                </div>
-                <span className="border-2 border-border bg-surface px-2.5 py-1 font-mono text-xs font-bold text-accent">
-                  VISA
-                </span>
-              </div>
-
-              <div className="space-y-1 text-xs">
-                <p className="m-0 font-sans text-muted">
-                  Billing email:{' '}
-                  <span className="font-mono text-fg">
-                    {user?.email ?? 'billing@example.com'}
-                  </span>
-                </p>
-                <p className="m-0 font-sans text-muted">
-                  Mock payment card shown for frontend preview only.
-                </p>
-              </div>
+              <EmptyState
+                title="No payment method saved"
+                hint="Billing is not enabled yet. No card is required during preview."
+              />
             </div>
 
             {/* Invoice History */}
@@ -317,17 +252,12 @@ export function PaymentPage() {
                 <h2 className="m-0 font-sans text-base font-semibold text-fg">
                   Invoice History
                 </h2>
-                <span className="font-mono text-xs text-muted">
-                  {MOCK_INVOICES.length} invoices
-                </span>
+                <span className="font-mono text-xs text-muted">0 invoices</span>
               </div>
 
-              <DataTable
-                caption="Invoice history"
-                columns={INVOICE_COLUMNS}
-                rows={MOCK_INVOICES}
-                getRowKey={(row) => row.id}
-                emptyMessage="No invoices yet."
+              <EmptyState
+                title="No invoices yet"
+                hint="Invoices will appear here once paid billing is enabled."
               />
             </div>
           </section>

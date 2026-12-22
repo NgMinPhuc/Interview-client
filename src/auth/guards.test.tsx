@@ -79,4 +79,52 @@ describe('route guards', () => {
       expect(queryClient.getQueryData(['admin', 'stats'])).toBeUndefined();
     });
   });
+
+  it('preserves refresh token on transient UNAVAILABLE error during bootstrap', async () => {
+    const { ApiError } = await import('../api/errors');
+    const { createMockApi } = await import('../api/mock');
+    const { createTokenStore } = await import('../api/tokenStore');
+    const { REFRESH_STORAGE_KEY } = await import('./AuthProvider');
+
+    const tokens = createTokenStore();
+    const api = createMockApi({ tokens, runtime: { latencyMs: 0 } });
+    let refreshCalls = 0;
+    api.auth.refresh = async () => {
+      refreshCalls += 1;
+      throw new ApiError('UNAVAILABLE', 'Rate limited');
+    };
+    sessionStorage.setItem(REFRESH_STORAGE_KEY, 'stored-refresh-token');
+
+    renderWithProviders(tree, { route: '/app', api, tokens });
+
+    expect(await screen.findByText('at /login?next=%2Fapp')).toBeInTheDocument();
+    expect(refreshCalls).toBe(3);
+    expect(sessionStorage.getItem(REFRESH_STORAGE_KEY)).toBe('stored-refresh-token');
+    sessionStorage.removeItem(REFRESH_STORAGE_KEY);
+  });
+
+  it('retries bootstrap with the rotated refresh token when getMe fails transiently', async () => {
+    const { ApiError } = await import('../api/errors');
+    const { createMockApi } = await import('../api/mock');
+    const { createTokenStore } = await import('../api/tokenStore');
+    const { REFRESH_STORAGE_KEY } = await import('./AuthProvider');
+
+    const tokens = createTokenStore();
+    const api = createMockApi({ tokens, runtime: { latencyMs: 0 } });
+    const used: string[] = [];
+    api.auth.refresh = async (token) => {
+      used.push(token);
+      return { accessToken: 'a', refreshToken: `rotated-${used.length}`, expiresAt: Date.now() + 3_600_000 };
+    };
+    api.auth.getMe = async () => {
+      throw new ApiError('UNAVAILABLE', 'down');
+    };
+    sessionStorage.setItem(REFRESH_STORAGE_KEY, 'original');
+
+    renderWithProviders(tree, { route: '/app', api, tokens });
+
+    expect(await screen.findByText('at /login?next=%2Fapp')).toBeInTheDocument();
+    expect(used).toEqual(['original', 'rotated-1', 'rotated-2']);
+    sessionStorage.removeItem(REFRESH_STORAGE_KEY);
+  });
 });
