@@ -228,7 +228,7 @@ function InterviewWorkspace() {
               ? hydratedDetail.turns.filter((t) => t.status === 'DONE').length
               : hydratedDetail
                 ? hydratedDetail.session.turnsAsked
-                : state.session.turnsAsked + 1;
+                : state.session.turnsAsked + (event.guardBlocked ? 0 : 1);
 
           if (event.action === 'stop') {
             void loadReport(sessionId, controller.signal);

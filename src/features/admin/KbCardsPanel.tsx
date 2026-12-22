@@ -1,4 +1,4 @@
-import { keepPreviousData, useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { describeError, type KbCard } from '../../api';
 import { useApi } from '../../api/ApiProvider';
@@ -42,7 +42,6 @@ export function KbCardsPanel() {
     queryFn: ({ pageParam, signal }) =>
       api.admin.listCards({ ...filter, cursor: pageParam }, { signal }),
     getNextPageParam: (lastPage) => lastPage.nextCursor,
-    placeholderData: keepPreviousData,
   });
 
   const rows = cardsQuery.data?.pages.flatMap((page) => page.items) ?? [];

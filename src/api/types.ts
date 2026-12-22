@@ -79,6 +79,7 @@ export type TurnEvent =
       stateVersion: number;
       score?: number;
       sources?: Source[];
+      guardBlocked?: boolean;
     };
 
 export interface SkillReport {

@@ -1,6 +1,7 @@
 import { Code, ConnectError, createClient, type Transport } from '@connectrpc/connect';
 import { createGrpcWebTransport } from '@connectrpc/connect-web';
 import { describe, expect, it } from 'vitest';
+import { GuardVerdict, NuggetLabel } from '../../gen/common/common_pb';
 import { IdentityService } from '../../gen/identity/identity_pb';
 import { ApiError } from '../errors';
 import { createApi, GRPC_PORTS, readApiEnv, resolvePorts } from '../index';
@@ -28,6 +29,12 @@ describe('toApiError', () => {
 
   it('keeps actionable detail for invalid arguments', () => {
     expect(toApiError(new ConnectError('email is malformed', Code.InvalidArgument)).message).toBe('email is malformed');
+  });
+
+  it('C15: maps ResourceExhausted to UNAVAILABLE with rate-limit message', () => {
+    const err = toApiError(new ConnectError('rate limit exceeded', Code.ResourceExhausted));
+    expect(err.code).toBe('UNAVAILABLE');
+    expect(err.message).toBe('Too many requests. Please wait a minute and try again.');
   });
 });
 
@@ -216,5 +223,96 @@ describe('createGrpcInterview.createSession', () => {
       code: 'UNAVAILABLE',
       message: 'Server unreachable. Check your connection and retry.',
     });
+  });
+});
+
+describe('createGrpcInterview guard-blocked turns (C13/C14)', () => {
+  it('omits score for guard-blocked turns unless nuggets were graded and keeps turnNo increasing after getSession', async () => {
+    let submitCall = 0;
+    const transport: Transport = {
+      unary: async (method) => {
+        if (method.localName === 'submitAnswer') {
+          submitCall += 1;
+          if (submitCall === 1) {
+            return {
+              message: {
+                guardVerdict: GuardVerdict.OFF_TOPIC,
+                grading: {
+                  guardVerdict: GuardVerdict.OFF_TOPIC,
+                  updatedScore: { mean: 0.67 },
+                  nuggets: [],
+                  retrievedSources: [],
+                },
+                nextQuestion: {
+                  cardId: 'card-1',
+                  skillId: 'go.concurrency',
+                  difficulty: 2,
+                  questionText: 'How do you stop a goroutine leak?',
+                  policyAction: 0,
+                },
+                isCompleted: false,
+              },
+            } as never;
+          }
+          return {
+            message: {
+              guardVerdict: GuardVerdict.TOO_SHORT,
+              grading: {
+                guardVerdict: GuardVerdict.TOO_SHORT,
+                updatedScore: { mean: 0.8 },
+                nuggets: [{ nuggetText: 'Use context', label: NuggetLabel.COVERED, quote: 'ctx' }],
+                retrievedSources: [],
+              },
+              nextQuestion: {
+                cardId: 'card-2',
+                skillId: 'postgres.indexing',
+                difficulty: 2,
+                questionText: 'Next question?',
+                policyAction: 0,
+              },
+              isCompleted: false,
+            },
+          } as never;
+        }
+        if (method.localName === 'getSession') {
+          return {
+            message: {
+              sessionId: 'ses-1',
+              turnCount: 0,
+              status: 0,
+            },
+          } as never;
+        }
+        throw new Error(`Unexpected RPC: ${method.localName}`);
+      },
+      stream: async () => {
+        throw new Error('Unexpected stream RPC');
+      },
+    };
+
+    const interview = createGrpcInterview(transport);
+
+    const first = await interview.submitAnswer({ sessionId: 'ses-1', answer: 'off topic', stateVersion: 1 });
+    expect(first.turnNo).toBe(1);
+    const firstEvents = [];
+    for await (const ev of interview.streamTurn({ sessionId: 'ses-1', turnNo: first.turnNo })) {
+      firstEvents.push(ev);
+    }
+    const firstNext = firstEvents.find((e) => e.type === 'next');
+    expect(firstNext?.type === 'next' && firstNext.guardBlocked).toBe(true);
+    expect(firstNext?.type === 'next' && firstNext.score).toBeUndefined();
+
+    // Hydrating session with server turnCount=0 must not reset turnCounters back to 0
+    await interview.getSession('ses-1');
+
+    const second = await interview.submitAnswer({ sessionId: 'ses-1', answer: 'ctx', stateVersion: 2 });
+    expect(second.turnNo).toBe(2);
+    const secondEvents = [];
+    for await (const ev of interview.streamTurn({ sessionId: 'ses-1', turnNo: second.turnNo })) {
+      secondEvents.push(ev);
+    }
+    const secondNext = secondEvents.find((e) => e.type === 'next');
+    expect(secondNext?.type === 'next' && secondNext.guardBlocked).toBe(true);
+    expect(secondNext?.type === 'next' && secondNext.score).toBe(80);
   });
 });
