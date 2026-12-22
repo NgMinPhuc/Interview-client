@@ -170,7 +170,9 @@ describe('ai admin mappers', () => {
     const job = toBuildJob(
       create(GetBuildJobResponseSchema, { jobId: 'j', status: BuildJobStatus.COMPLETED, totalItems: 4, processedItems: 2 }),
     );
-    expect(job).toMatchObject({ id: 'j', status: 'DONE', progress: 0.5 });
+    expect(job).toMatchObject({ id: 'j', status: 'DONE', progress: 1 });
+    const running = create(GetBuildJobResponseSchema, { status: BuildJobStatus.RUNNING, totalItems: 4, processedItems: 2 });
+    expect(toBuildJob(running).progress).toBe(0.5);
     expect(toBuildJob(create(GetBuildJobResponseSchema, { status: BuildJobStatus.RUNNING })).progress).toBe(0);
   });
 });
