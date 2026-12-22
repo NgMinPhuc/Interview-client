@@ -11,7 +11,7 @@ import {
 import { Navigate, Route, Routes } from 'react-router';
 import { useApi } from '../../api/ApiProvider';
 import { describeError } from '../../api/errors';
-import type { Card, Report, Session } from '../../api/types';
+import type { Card, Report, Session, SessionDetail, SessionMode } from '../../api/types';
 import { useAuth } from '../../auth';
 import { AsciiSpinner, Badge, type BadgeTone, Button, EmptyState, ErrorBox } from '../../ui';
 import { CandidateLayout } from './CandidateLayout';
@@ -28,7 +28,7 @@ import { TurnCard } from './TurnCard';
 type ChatViewTab = 'chat' | 'report';
 type HubTab = 'new' | 'history';
 
-const MODE_TONE: Record<Session['mode'], BadgeTone> = {
+const MODE_TONE: Record<SessionMode, BadgeTone> = {
   TOPIC: 'accent',
   JD: 'warn',
   PERSONALIZED: 'neutral',
@@ -212,17 +212,36 @@ function InterviewWorkspace() {
           receivedNext = true;
           dispatch({ type: 'TURN_NEXT', event });
 
+          let hydratedDetail: SessionDetail | null = null;
           try {
-            const detail = await api.interview.getSession(sessionId, { signal: controller.signal });
+            hydratedDetail = await api.interview.getSession(sessionId, { signal: controller.signal });
             if (!controller.signal.aborted) {
-              dispatch({ type: 'HYDRATE_SOURCES', detail });
+              dispatch({ type: 'HYDRATE_SOURCES', detail: hydratedDetail });
             }
           } catch {
             // Non-fatal: turn feedback and next card are already displayed.
           }
 
+          const maxTurns = hydratedDetail?.session.maxTurns || state.session.maxTurns;
+          const gradedTurns =
+            hydratedDetail && hydratedDetail.turns.length > 0
+              ? hydratedDetail.turns.filter((t) => t.status === 'DONE').length
+              : hydratedDetail
+                ? hydratedDetail.session.turnsAsked
+                : state.session.turnsAsked + (event.guardBlocked ? 0 : 1);
+
           if (event.action === 'stop') {
             void loadReport(sessionId, controller.signal);
+          } else if (maxTurns > 0 && gradedTurns >= maxTurns) {
+            try {
+              const ended = await api.interview.endSession(sessionId, { signal: controller.signal });
+              if (!controller.signal.aborted) {
+                dispatch({ type: 'SESSION_ENDED', session: ended });
+                void loadReport(sessionId, controller.signal);
+              }
+            } catch {
+              // Non-fatal: session remains active if endSession fails.
+            }
           }
           void fetchSessions();
         }
@@ -311,7 +330,7 @@ function InterviewWorkspace() {
             <h1 className="m-0 truncate font-sans text-base font-semibold tracking-tight text-fg sm:text-lg">
               {activeSession ? activeSession.title : 'Phỏng vấn thử'}
             </h1>
-            {activeSession ? (
+            {activeSession?.mode ? (
               <Badge tone={MODE_TONE[activeSession.mode]}>{activeSession.mode}</Badge>
             ) : null}
           </div>
@@ -382,27 +401,33 @@ function InterviewWorkspace() {
 
             {activeSession ? (
               <div className="flex items-center gap-2.5">
-                <div
-                  className="hidden items-center gap-2 lg:flex"
-                  aria-label={`Progress: ${activeSession.turnsAsked} of ${activeSession.maxTurns} turns`}
-                >
-                  <div className="flex items-center gap-0.5" aria-hidden="true">
-                    {Array.from({ length: maxBlocks }, (_, idx) => {
-                      const filled = idx < activeSession.turnsAsked;
-                      return (
-                        <span
-                          key={idx}
-                          className={`h-2.5 w-2 border ${
-                            filled ? 'border-accent bg-accent' : 'border-border bg-bg'
-                          }`}
-                        />
-                      );
-                    })}
+                {activeSession.maxTurns > 0 ? (
+                  <div
+                    className="hidden items-center gap-2 lg:flex"
+                    aria-label={`Progress: ${activeSession.turnsAsked} of ${activeSession.maxTurns} turns`}
+                  >
+                    <div className="flex items-center gap-0.5" aria-hidden="true">
+                      {Array.from({ length: maxBlocks }, (_, idx) => {
+                        const filled = idx < activeSession.turnsAsked;
+                        return (
+                          <span
+                            key={idx}
+                            className={`h-2.5 w-2 border ${
+                              filled ? 'border-accent bg-accent' : 'border-border bg-bg'
+                            }`}
+                          />
+                        );
+                      })}
+                    </div>
+                    <span className="font-mono text-xs text-muted">
+                      {activeSession.turnsAsked}/{activeSession.maxTurns}
+                    </span>
                   </div>
-                  <span className="font-mono text-xs text-muted">
-                    {activeSession.turnsAsked}/{activeSession.maxTurns}
+                ) : (
+                  <span className="hidden font-mono text-xs text-muted lg:inline">
+                    {activeSession.turnsAsked} lượt
                   </span>
-                </div>
+                )}
 
                 {activeSession.status !== 'COMPLETED' ? (
                   <Button
@@ -471,13 +496,14 @@ function InterviewWorkspace() {
                             <div className="min-w-0 space-y-1">
                               <div className="flex flex-wrap items-center gap-2">
                                 <span className="truncate text-sm font-semibold text-fg">{s.title}</span>
-                                <Badge tone={MODE_TONE[s.mode]}>{s.mode}</Badge>
+                                {s.mode ? <Badge tone={MODE_TONE[s.mode]}>{s.mode}</Badge> : null}
                                 <Badge tone={s.status === 'COMPLETED' ? 'accent' : 'neutral'}>
                                   {s.status}
                                 </Badge>
                               </div>
                               <p className="m-0 text-xs text-muted">
-                                {s.turnsAsked}/{s.maxTurns} lượt · {new Date(s.createdAt).toLocaleDateString('vi-VN')}
+                                {s.maxTurns > 0 ? `${s.turnsAsked}/${s.maxTurns} lượt` : `${s.turnsAsked} lượt`} ·{' '}
+                                {new Date(s.createdAt).toLocaleDateString('vi-VN')}
                               </p>
                             </div>
                             <span className="shrink-0 text-xs font-semibold text-accent">Mở →</span>
@@ -505,6 +531,17 @@ function InterviewWorkspace() {
                           }
                         />
                       </div>
+                    ) : null}
+
+                    {activeSession.turnsAsked > 0 &&
+                    state.turns.length === 0 &&
+                    activeSession.status !== 'READY' ? (
+                      <p
+                        role="status"
+                        className="m-0 border-2 border-border bg-surface px-4 py-3 font-sans text-xs text-muted"
+                      >
+                        Đã trả lời {activeSession.turnsAsked} lượt trước đó. Nội dung các lượt cũ xem trong báo cáo sau khi kết thúc phiên.
+                      </p>
                     ) : null}
 
                     {state.turns.map((turn) => (

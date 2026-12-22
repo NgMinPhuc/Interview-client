@@ -9,7 +9,11 @@ import {
   type NuggetEvidence,
   type SkillReport as PbSkillReport,
 } from '../../gen/common/common_pb';
-import { SuggestionGuardStatus, type CvSuggestion as PbCvSuggestion } from '../../gen/cv/cv_service_pb';
+import {
+  SuggestionGuardStatus,
+  SuggestionKind,
+  type CvSuggestion as PbCvSuggestion,
+} from '../../gen/cv/cv_service_pb';
 import {
   ReportView as PbReportView,
   SessionStatus as PbSessionStatus,
@@ -25,6 +29,7 @@ import type {
   BuildJob,
   Card,
   CvSuggestion,
+  CvSuggestionKind,
   KbCard,
   NextAction,
   Report,
@@ -64,21 +69,75 @@ const SESSION_STATUS: Partial<Record<PbSessionStatus, SessionStatus>> = {
   [PbSessionStatus.COMPLETED]: 'COMPLETED',
 };
 
-function modeOf(cvId: string, jdId: string): SessionMode {
-  if (jdId) return 'JD';
-  return cvId ? 'PERSONALIZED' : 'TOPIC';
+export const SESSION_META_STORAGE_KEY = 'mockterm.session.meta';
+export const SESSION_MAX_TURNS_STORAGE_KEY = 'mockterm.session.maxTurns';
+
+export interface StoredSessionMeta {
+  mode: SessionMode;
+  title: string;
+}
+
+export function readSessionMeta(sessionId: string): StoredSessionMeta | undefined {
+  try {
+    const raw = localStorage.getItem(SESSION_META_STORAGE_KEY);
+    if (!raw) return undefined;
+    const map = JSON.parse(raw) as Record<string, StoredSessionMeta>;
+    return map[sessionId];
+  } catch {
+    return undefined;
+  }
+}
+
+export function writeSessionMeta(sessionId: string, meta: StoredSessionMeta): void {
+  try {
+    const raw = localStorage.getItem(SESSION_META_STORAGE_KEY);
+    const map: Record<string, StoredSessionMeta> = raw ? (JSON.parse(raw) as Record<string, StoredSessionMeta>) : {};
+    map[sessionId] = meta;
+    localStorage.setItem(SESSION_META_STORAGE_KEY, JSON.stringify(map));
+  } catch {
+    // Storage blocked: metadata will just not survive a reload.
+  }
+}
+
+export function readSessionMaxTurns(sessionId: string): number {
+  try {
+    const raw = sessionStorage.getItem(SESSION_MAX_TURNS_STORAGE_KEY);
+    if (!raw) return 0;
+    const map = JSON.parse(raw) as Record<string, number>;
+    const val = map[sessionId];
+    return typeof val === 'number' && val > 0 ? val : 0;
+  } catch {
+    return 0;
+  }
+}
+
+export function writeSessionMaxTurns(sessionId: string, maxTurns: number): void {
+  if (!maxTurns || maxTurns <= 0) return;
+  try {
+    const raw = sessionStorage.getItem(SESSION_MAX_TURNS_STORAGE_KEY);
+    const map: Record<string, number> = raw ? (JSON.parse(raw) as Record<string, number>) : {};
+    map[sessionId] = maxTurns;
+    sessionStorage.setItem(SESSION_MAX_TURNS_STORAGE_KEY, JSON.stringify(map));
+  } catch {
+    // Storage blocked.
+  }
+}
+
+export function fallbackSessionTitle(startedAt: string): string {
+  const datePart = startedAt.slice(0, 10);
+  return datePart ? `Phiên phỏng vấn ${datePart}` : 'Phiên phỏng vấn';
 }
 
 /** Title, max turns and state version do not exist in the contract. */
 export function toSession(s: SessionSummary): Session {
-  const mode = modeOf(s.cvId, s.jdId);
   const startedAt = timestampToIso(s.startedAt);
+  const meta = readSessionMeta(s.sessionId);
   return {
     id: s.sessionId,
-    mode,
+    mode: meta?.mode,
     status: SESSION_STATUS[s.status] ?? 'PREPARING',
-    title: `${mode.toLowerCase()} session ${startedAt.slice(0, 10)}`.trim(),
-    maxTurns: 0,
+    title: meta?.title || fallbackSessionTitle(startedAt),
+    maxTurns: readSessionMaxTurns(s.sessionId),
     turnsAsked: s.turnCount,
     stateVersion: 0,
     createdAt: startedAt,
@@ -170,11 +229,20 @@ export function toAdminReport(r: SessionReport, view: PbReportView, fallbackView
   };
 }
 
+const SUGGESTION_KIND: Partial<Record<SuggestionKind, CvSuggestionKind>> = {
+  [SuggestionKind.REWRITE]: 'REWRITE',
+  [SuggestionKind.ADD_FROM_EVIDENCE]: 'ADD_FROM_EVIDENCE',
+  [SuggestionKind.STUDY_RECOMMENDATION]: 'STUDY_RECOMMENDATION',
+};
+
 export function toCvSuggestion(s: PbCvSuggestion): CvSuggestion {
   return {
+    skillId: s.skillId || undefined,
+    kind: SUGGESTION_KIND[s.kind],
     section: CvPassageType[s.section]?.toLowerCase() ?? 'other',
     original: s.originalText,
     rewritten: s.suggestedText,
+    rationale: s.rationale || undefined,
     sources: s.studyMaterials.map(toSource),
     verdict: s.guardStatus === SuggestionGuardStatus.PASSED ? 'PASS' : 'DOWNGRADED',
   };
@@ -204,11 +272,14 @@ export function toBuildJobStatus(s: BuildJobStatus): BuildJob['status'] {
 
 /** The job response has no skill list, so `skillIds` is empty. */
 export function toBuildJob(j: GetBuildJobResponse): BuildJob {
+  const status = toBuildJobStatus(j.status);
+  // Items skipped because a skill already has enough cards are not counted as processed.
+  const counted = j.totalItems > 0 ? Math.min(j.processedItems / j.totalItems, 1) : 0;
   return {
     id: j.jobId,
     skillIds: [],
-    status: toBuildJobStatus(j.status),
-    progress: j.totalItems > 0 ? Math.min(j.processedItems / j.totalItems, 1) : 0,
+    status,
+    progress: status === 'DONE' ? 1 : counted,
     createdAt: timestampToIso(j.startedAt),
   };
 }

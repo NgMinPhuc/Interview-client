@@ -42,6 +42,10 @@ export function BuildJobsPanel() {
   const jobsQuery = useQuery({
     queryKey: adminKeys.jobs,
     queryFn: ({ signal }) => api.admin.listBuildJobs({ signal }),
+    refetchInterval: (query) => {
+      const jobs = query.state.data;
+      return jobs?.some((j) => j.status === 'QUEUED' || j.status === 'RUNNING') ? 3_000 : false;
+    },
   });
 
   const startMutation = useMutation({
@@ -159,6 +163,10 @@ export function BuildJobsPanel() {
             Start build job
           </Button>
         </form>
+
+        <p className="m-0 font-sans text-xs text-muted">
+          Lists jobs started from this browser (up to the last 20 job IDs).
+        </p>
 
         {startMutation.error ? <ErrorBox title="Start failed" message={describeError(startMutation.error)} /> : null}
 

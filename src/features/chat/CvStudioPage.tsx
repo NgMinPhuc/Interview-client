@@ -16,7 +16,7 @@ const SAMPLE_JD = `Senior Backend Engineer (Go / PostgreSQL)
 const CV_GUIDE_STEPS: OnboardingStep[] = [
   {
     title: 'Bước 1: Tải tệp CV hoặc dán nội dung',
-    description: 'Hỗ trợ tệp .txt, .md (tối đa 100 KB) hoặc dán trực tiếp nội dung CV vào ô bên trái.',
+    description: 'Hỗ trợ tệp .pdf, .docx (tối đa 5 MB) hoặc .txt, .md (tối đa 100 KB), hoặc dán trực tiếp nội dung CV vào ô bên trái.',
   },
   {
     title: 'Bước 2: Dán JD mục tiêu (hoặc dùng JD mẫu)',
@@ -28,21 +28,73 @@ const CV_GUIDE_STEPS: OnboardingStep[] = [
   },
 ];
 
-const MAX_CV_FILE_BYTES = 100 * 1024;
-const ALLOWED_CV_EXTENSIONS = ['.txt', '.md', '.text'];
-const ALLOWED_CV_MIME_TYPES = new Set(['', 'text/plain', 'text/markdown', 'text/x-markdown']);
+const MAX_TEXT_CV_FILE_BYTES = 100 * 1024;
+const MAX_BINARY_CV_FILE_BYTES = 5 * 1024 * 1024;
+const TEXT_CV_EXTENSIONS = ['.txt', '.md', '.text'];
+const BINARY_CV_EXTENSIONS = ['.pdf', '.docx'];
+const ALLOWED_TEXT_MIME_TYPES = new Set(['', 'text/plain', 'text/markdown', 'text/x-markdown']);
+const ALLOWED_BINARY_MIME_TYPES = new Set([
+  '',
+  'application/pdf',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  'application/octet-stream',
+]);
+
+function isBinaryCvFile(file: File): boolean {
+  const lowerName = file.name.toLowerCase();
+  return BINARY_CV_EXTENSIONS.some((ext) => lowerName.endsWith(ext));
+}
 
 function validateCvFile(file: File): string | null {
   const lowerName = file.name.toLowerCase();
-  const hasAllowedExt = ALLOWED_CV_EXTENSIONS.some((ext) => lowerName.endsWith(ext));
-  const hasAllowedMime = ALLOWED_CV_MIME_TYPES.has(file.type.toLowerCase());
-  if (!hasAllowedExt || !hasAllowedMime) {
-    return 'Unsupported file type. Choose a .txt, .md, or .text file.';
+  const isBinary = isBinaryCvFile(file);
+  const isText = TEXT_CV_EXTENSIONS.some((ext) => lowerName.endsWith(ext));
+  if (!isBinary && !isText) {
+    return 'Unsupported file type. Choose a .pdf, .docx, .txt, .md, or .text file.';
   }
-  if (file.size > MAX_CV_FILE_BYTES) {
-    return 'CV file is too large (max 100 KB).';
+  const mime = file.type.toLowerCase();
+  if (isBinary) {
+    if (!ALLOWED_BINARY_MIME_TYPES.has(mime)) {
+      return 'Unsupported file type. Choose a .pdf, .docx, .txt, .md, or .text file.';
+    }
+    if (file.size > MAX_BINARY_CV_FILE_BYTES) {
+      return 'CV file is too large (max 5 MB for PDF/DOCX).';
+    }
+    return null;
+  }
+  if (!ALLOWED_TEXT_MIME_TYPES.has(mime)) {
+    return 'Unsupported file type. Choose a .pdf, .docx, .txt, .md, or .text file.';
+  }
+  if (file.size > MAX_TEXT_CV_FILE_BYTES) {
+    return 'CV file is too large (max 100 KB for text files).';
   }
   return null;
+}
+
+async function copyTextToClipboard(text: string): Promise<boolean> {
+  if (navigator.clipboard?.writeText) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {
+      // Fall through to execCommand fallback.
+    }
+  }
+  try {
+    const textarea = document.createElement('textarea');
+    textarea.value = text;
+    textarea.setAttribute('readonly', '');
+    textarea.style.position = 'fixed';
+    textarea.style.opacity = '0';
+    textarea.style.pointerEvents = 'none';
+    document.body.appendChild(textarea);
+    textarea.select();
+    const ok = document.execCommand('copy');
+    document.body.removeChild(textarea);
+    return ok;
+  } catch {
+    return false;
+  }
 }
 
 type SkillLevel = CvProfile['skills'][number]['level'];
@@ -75,59 +127,82 @@ function SuggestionDiffCard({ suggestion }: { suggestion: CvSuggestion }) {
     };
   }, []);
 
+  const isStudyCard =
+    suggestion.kind === 'STUDY_RECOMMENDATION' || !suggestion.rewritten.trim();
+
   const handleCopy = async () => {
-    if (!navigator.clipboard?.writeText) return;
-    try {
-      await navigator.clipboard.writeText(suggestion.rewritten);
-      if (!mountedRef.current) return;
-      setCopied(true);
-      if (copyTimerRef.current !== null) {
-        window.clearTimeout(copyTimerRef.current);
-      }
-      copyTimerRef.current = window.setTimeout(() => setCopied(false), 2000);
-    } catch {
-      // Clipboard API may be unavailable in restricted contexts.
+    const ok = await copyTextToClipboard(suggestion.rewritten);
+    if (!ok || !mountedRef.current) return;
+    setCopied(true);
+    if (copyTimerRef.current !== null) {
+      window.clearTimeout(copyTimerRef.current);
     }
+    copyTimerRef.current = window.setTimeout(() => setCopied(false), 2000);
   };
 
   return (
     <article className="px-card space-y-4 p-5">
       <header className="flex flex-wrap items-center justify-between gap-2 border-b-2 border-border pb-3">
         <div className="flex flex-wrap items-center gap-2.5">
-          <h3 className="m-0 font-sans text-sm font-semibold text-fg">{suggestion.section}</h3>
+          <h3 className="m-0 font-sans text-sm font-semibold text-fg">
+            {isStudyCard ? (suggestion.skillId || suggestion.section) : suggestion.section}
+          </h3>
+          {!isStudyCard && suggestion.skillId ? (
+            <Badge tone="neutral">{suggestion.skillId}</Badge>
+          ) : null}
+          {isStudyCard ? <Badge tone="warn">Study recommendation</Badge> : null}
           <Badge tone={suggestion.verdict === 'PASS' ? 'accent' : 'warn'}>
             {suggestion.verdict}
           </Badge>
         </div>
-        <Button
-          type="button"
-          variant="ghost"
-          className="px-2.5 py-1 text-xs"
-          onClick={() => void handleCopy()}
-        >
-          {copied ? 'Copied' : 'Copy rewrite'}
-        </Button>
+        {!isStudyCard ? (
+          <Button
+            type="button"
+            variant="ghost"
+            className="px-2.5 py-1 text-xs"
+            onClick={() => void handleCopy()}
+          >
+            {copied ? 'Copied' : 'Copy rewrite'}
+          </Button>
+        ) : null}
       </header>
 
-      <div className="grid grid-cols-1 gap-3 xl:grid-cols-2">
-        <div className="border-2 border-danger/40 bg-danger/10 p-3.5">
-          <p className="m-0 font-sans text-[11px] font-semibold uppercase tracking-wider text-danger">
-            Original (Before)
-          </p>
-          <p className="m-0 mt-2 font-sans text-xs leading-relaxed text-fg/85">
-            {suggestion.original}
-          </p>
-        </div>
+      {suggestion.rationale ? (
+        <p className="m-0 font-sans text-xs leading-relaxed text-fg/90">{suggestion.rationale}</p>
+      ) : null}
 
-        <div className="border-2 border-green/40 bg-green/10 p-3.5">
-          <p className="m-0 font-sans text-[11px] font-semibold uppercase tracking-wider text-green">
-            Suggested Rewrite (After)
-          </p>
-          <p className="m-0 mt-2 font-sans text-xs leading-relaxed text-fg">
-            {suggestion.rewritten}
-          </p>
+      {isStudyCard ? (
+        suggestion.original.trim() ? (
+          <div className="border-2 border-border bg-bg p-3.5">
+            <p className="m-0 font-sans text-[11px] font-semibold uppercase tracking-wider text-muted">
+              Related CV excerpt
+            </p>
+            <p className="m-0 mt-2 font-sans text-xs leading-relaxed text-fg/85">
+              {suggestion.original}
+            </p>
+          </div>
+        ) : null
+      ) : (
+        <div className="grid grid-cols-1 gap-3 xl:grid-cols-2">
+          <div className="border-2 border-danger/40 bg-danger/10 p-3.5">
+            <p className="m-0 font-sans text-[11px] font-semibold uppercase tracking-wider text-danger">
+              Original (Before)
+            </p>
+            <p className="m-0 mt-2 font-sans text-xs leading-relaxed text-fg/85">
+              {suggestion.original}
+            </p>
+          </div>
+
+          <div className="border-2 border-green/40 bg-green/10 p-3.5">
+            <p className="m-0 font-sans text-[11px] font-semibold uppercase tracking-wider text-green">
+              Suggested Rewrite (After)
+            </p>
+            <p className="m-0 mt-2 font-sans text-xs leading-relaxed text-fg">
+              {suggestion.rewritten}
+            </p>
+          </div>
         </div>
-      </div>
+      )}
 
       {suggestion.sources.length > 0 ? (
         <div className="border-t-2 border-border pt-3">
@@ -227,7 +302,7 @@ export function CvStudioPage() {
 
     setUploadError(null);
     setCvFile(file);
-    if (typeof file.text === 'function') {
+    if (!isBinaryCvFile(file) && typeof file.text === 'function') {
       try {
         const text = await file.text();
         if (fileReadSeqRef.current === readSeq && text) {
@@ -236,6 +311,8 @@ export function CvStudioPage() {
       } catch {
         // File will still be uploaded via { file } if text() fails.
       }
+    } else if (isBinaryCvFile(file)) {
+      setCvText('');
     }
   };
 
@@ -289,6 +366,17 @@ export function CvStudioPage() {
       for await (const item of api.cv.suggestImprovements({ jdId }, { signal: controller.signal })) {
         if (controller.signal.aborted) break;
         setSuggestions((prev) => [...prev, item]);
+      }
+
+      if (jdId && !controller.signal.aborted) {
+        try {
+          const updatedProfile = await api.cv.getProfile({ jdId, signal: controller.signal });
+          if (!controller.signal.aborted) {
+            queryClient.setQueryData(profileQueryKey, updatedProfile);
+          }
+        } catch {
+          // Non-fatal: suggestions already streamed.
+        }
       }
     } catch (err) {
       if (!controller.signal.aborted) {
@@ -378,7 +466,7 @@ export function CvStudioPage() {
                     CV của bạn
                   </h2>
                   <p className="m-0 font-sans text-xs text-muted">
-                    Tải tệp .txt / .md (tối đa 100 KB) hoặc dán trực tiếp nội dung CV.
+                    Tải tệp .pdf / .docx (tối đa 5 MB) hoặc .txt / .md (tối đa 100 KB), hoặc dán trực tiếp nội dung CV.
                   </p>
                 </div>
 
@@ -387,13 +475,13 @@ export function CvStudioPage() {
                     htmlFor={fileInputId}
                     className="font-sans text-xs font-semibold text-muted"
                   >
-                    CV file (.txt, .md)
+                    CV file (.pdf, .docx, .txt, .md)
                   </label>
                   <input
                     ref={fileInputRef}
                     id={fileInputId}
                     type="file"
-                    accept=".txt,.md,.text"
+                    accept=".pdf,.docx,.txt,.md,.text"
                     onChange={handleFileChange}
                     className="font-sans text-xs text-fg file:mr-3 file:cursor-pointer file:rounded-md file:border file:border-border file:bg-elevated file:px-3 file:py-1.5 file:font-sans file:text-xs file:font-medium file:text-fg hover:file:border-border-strong"
                   />

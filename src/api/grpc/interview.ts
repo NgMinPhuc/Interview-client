@@ -8,11 +8,15 @@ import {
 } from '../../gen/interview/interview_pb';
 import { ApiError } from '../errors';
 import type { AdminApi, InterviewApi } from '../ports';
-import type { Card, Session, SessionDetail, TurnEvent } from '../types';
+import type { Card, CreateSessionInput, Session, SessionDetail, TurnEvent } from '../types';
+import { AUTO_PROFILE_LABEL, TOPIC_JD_PREFIX } from './cv';
 import { call } from './errors';
 import {
   ADMIN_STATUS_TO_PROTO,
   REPORT_VIEW_TO_PROTO,
+  fallbackSessionTitle,
+  readSessionMaxTurns,
+  readSessionMeta,
   toAdminReport,
   toAdminSessionSummary,
   toCard,
@@ -21,6 +25,8 @@ import {
   toScorePercent,
   toSession,
   toSource,
+  writeSessionMaxTurns,
+  writeSessionMeta,
 } from './interviewMappers';
 import { nextPageToken, pageRequest, timestampToIso } from './mappers';
 
@@ -40,6 +46,14 @@ const GUARD_NOTICE: Partial<Record<GuardVerdict, string>> = {
   [GuardVerdict.OFF_TOPIC]: 'Answer was off-topic for the current question.',
   [GuardVerdict.INJECTION]: 'Answer was flagged by the input safety guard.',
 };
+
+function isGuardBlocked(res: SubmitAnswerResponse): boolean {
+  const verdict =
+    res.guardVerdict !== GuardVerdict.UNSPECIFIED
+      ? res.guardVerdict
+      : (res.grading?.guardVerdict ?? GuardVerdict.UNSPECIFIED);
+  return verdict !== GuardVerdict.UNSPECIFIED && verdict !== GuardVerdict.PASS;
+}
 
 function formatTurnFeedback(res: SubmitAnswerResponse): string {
   const lines: string[] = [];
@@ -65,31 +79,62 @@ export function createGrpcInterview(transport: Transport): InterviewApi {
   const pendingTurnEvents = new Map<string, { res: SubmitAnswerResponse; turnNo: number }>();
   const turnCounters = new Map<string, number>();
 
-  async function ensureCvId(cvText: string | undefined, topic: string | undefined, signal?: AbortSignal): Promise<string> {
-    if (cvText?.trim()) {
+  function firstLineOf(text: string | undefined): string {
+    return (
+      text
+        ?.split('\n')
+        .map((line) => line.trim())
+        .find(Boolean)
+        ?.slice(0, 80) ?? ''
+    );
+  }
+
+  async function findLatestRealCvId(signal?: AbortSignal): Promise<string> {
+    let cursor = '';
+    for (;;) {
+      const res = await cvClient.listCvs({ page: pageRequest(DEFAULT_PAGE_SIZE, cursor) }, { signal });
+      const match = res.cvs.find((cv) => cv.label !== AUTO_PROFILE_LABEL);
+      if (match) return match.cvId;
+      const next = nextPageToken(res.page);
+      if (!next) return '';
+      cursor = next;
+    }
+  }
+
+  async function ensureCvId(input: CreateSessionInput, signal?: AbortSignal): Promise<string> {
+    if (input.cvId) return input.cvId;
+    if (input.cvText?.trim()) {
       const up = await cvClient.uploadCv(
-        { format: CvFileFormat.TEXT, rawText: cvText.trim(), label: 'session-cv' },
+        { format: CvFileFormat.TEXT, rawText: input.cvText.trim(), label: 'session-cv' },
         { signal },
       );
       return up.cvId;
     }
-    const existing = await cvClient.listCvs({ page: pageRequest(1, '') }, { signal });
-    if (existing.cvs[0]?.cvId) return existing.cvs[0].cvId;
-    const fallbackText = `Candidate Profile\nSkills: ${topic?.trim() || 'Go, PostgreSQL, Docker, System Design'}`;
+    const existingCvId = await findLatestRealCvId(signal);
+    if (existingCvId) return existingCvId;
+    if (input.mode === 'PERSONALIZED') {
+      throw new ApiError('INVALID_ARGUMENT', 'Chế độ PERSONALIZED cần có CV.');
+    }
+    const fallbackText =
+      input.mode === 'TOPIC' && input.topic?.trim() ? input.topic.trim() : 'No CV provided';
     const up = await cvClient.uploadCv(
-      { format: CvFileFormat.TEXT, rawText: fallbackText, label: 'auto-profile' },
+      { format: CvFileFormat.TEXT, rawText: fallbackText, label: AUTO_PROFILE_LABEL },
       { signal },
     );
     return up.cvId;
   }
 
-  async function ensureJdId(
-    jobDescription: string | undefined,
-    topic: string | undefined,
-    signal?: AbortSignal,
-  ): Promise<string> {
-    const rawText = jobDescription?.trim() || `Technical interview focused on: ${topic?.trim() || 'Backend Engineering'}`;
-    const title = topic?.trim() || rawText.split('\n')[0]?.trim().slice(0, 80) || 'Technical Interview';
+  async function ensureJdId(input: CreateSessionInput, signal?: AbortSignal): Promise<string> {
+    if (input.mode === 'TOPIC') {
+      const topicText = input.topic?.trim() || 'Technical Interview';
+      const jd = await cvClient.createJd(
+        { title: `${TOPIC_JD_PREFIX}${topicText.slice(0, 72)}`, rawText: topicText },
+        { signal },
+      );
+      return jd.jdId;
+    }
+    const rawText = input.jobDescription?.trim() || '';
+    const title = firstLineOf(rawText) || 'Job Description';
     const jd = await cvClient.createJd({ title, rawText }, { signal });
     return jd.jdId;
   }
@@ -98,10 +143,7 @@ export function createGrpcInterview(transport: Transport): InterviewApi {
     createSession: (input, opts) =>
       call(async () => {
         const signal = opts?.signal;
-        const [cvId, jdId] = await Promise.all([
-          ensureCvId(input.cvText, input.topic, signal),
-          ensureJdId(input.jobDescription, input.topic, signal),
-        ]);
+        const [cvId, jdId] = await Promise.all([ensureCvId(input, signal), ensureJdId(input, signal)]);
         let res;
         try {
           res = await client.startSession({ cvId, jdId }, { signal });
@@ -120,12 +162,19 @@ export function createGrpcInterview(transport: Transport): InterviewApi {
         if (firstCard) openingCards.set(res.sessionId, firstCard);
         turnCounters.set(res.sessionId, 0);
         const now = new Date().toISOString();
+        const title =
+          input.mode === 'TOPIC'
+            ? input.topic?.trim() || fallbackSessionTitle(now)
+            : firstLineOf(input.jobDescription) || fallbackSessionTitle(now);
+        const maxTurns = input.maxTurns && input.maxTurns > 0 ? input.maxTurns : 0;
+        writeSessionMeta(res.sessionId, { mode: input.mode, title });
+        if (maxTurns > 0) writeSessionMaxTurns(res.sessionId, maxTurns);
         return {
           id: res.sessionId,
           mode: input.mode,
           status: 'IN_PROGRESS',
-          title: input.topic || `${input.mode.toLowerCase()} session`,
-          maxTurns: input.maxTurns ?? 0,
+          title,
+          maxTurns,
           turnsAsked: 0,
           stateVersion: 1,
           createdAt: now,
@@ -136,16 +185,19 @@ export function createGrpcInterview(transport: Transport): InterviewApi {
       call(async () => {
         const cached = openingCards.get(sessionId);
         const res = await client.getSession({ sessionId }, { signal: opts?.signal });
-        const mode = res.jdId ? 'JD' : res.cvId ? 'PERSONALIZED' : 'TOPIC';
+        const id = res.sessionId || sessionId;
+        const startedAt = timestampToIso(res.startedAt);
+        const meta = readSessionMeta(id);
+        turnCounters.set(id, Math.max(turnCounters.get(id) ?? 0, res.turnCount));
         const session: Session = {
-          id: res.sessionId || sessionId,
-          mode,
+          id,
+          mode: meta?.mode,
           status: res.status === PbSessionStatus.COMPLETED ? 'COMPLETED' : 'IN_PROGRESS',
-          title: `${mode.toLowerCase()} session`,
-          maxTurns: 0,
+          title: meta?.title || fallbackSessionTitle(startedAt),
+          maxTurns: readSessionMaxTurns(id),
           turnsAsked: res.turnCount,
           stateVersion: res.turnCount + 1,
-          createdAt: timestampToIso(res.startedAt),
+          createdAt: startedAt,
         };
         const firstCard = cached ?? (res.currentQuestion ? toCard(res.currentQuestion) : undefined);
         if (!firstCard) throw new ApiError('NOT_FOUND', 'No opening question available for this session.');
@@ -179,12 +231,17 @@ export function createGrpcInterview(transport: Transport): InterviewApi {
       if (feedback) {
         yield { type: 'feedback_delta', text: feedback };
       }
+      const guardBlocked = isGuardBlocked(res);
+      const hasGradedNuggets = (res.grading?.nuggets?.length ?? 0) > 0;
       const action = res.isCompleted
         ? 'stop'
         : res.nextQuestion
           ? toNextAction(res.nextQuestion.policyAction)
           : 'advance';
-      const score = res.grading?.updatedScore ? toScorePercent(res.grading.updatedScore.mean) : undefined;
+      const score =
+        (!guardBlocked || hasGradedNuggets) && res.grading?.updatedScore
+          ? toScorePercent(res.grading.updatedScore.mean)
+          : undefined;
       const sources = (res.grading?.retrievedSources ?? []).map(toSource);
       yield {
         type: 'next',
@@ -194,37 +251,43 @@ export function createGrpcInterview(transport: Transport): InterviewApi {
         stateVersion: turnNo + 1,
         score,
         sources,
+        guardBlocked,
       };
     },
 
     endSession: (sessionId, opts) =>
       call(async () => {
         await client.endSession({ sessionId, reason: 'ended by candidate' }, { signal: opts?.signal });
+        const meta = readSessionMeta(sessionId);
+        const now = new Date().toISOString();
         return {
           id: sessionId,
-          mode: 'TOPIC',
+          mode: meta?.mode,
           status: 'COMPLETED',
-          title: 'Interview session',
-          maxTurns: 0,
+          title: meta?.title || fallbackSessionTitle(now),
+          maxTurns: readSessionMaxTurns(sessionId),
           turnsAsked: turnCounters.get(sessionId) ?? 0,
           stateVersion: 0,
-          createdAt: new Date().toISOString(),
+          createdAt: now,
         };
       }),
 
     getSession: (sessionId, opts) =>
       call(async () => {
         const res = await client.getSession({ sessionId }, { signal: opts?.signal });
-        const mode = res.jdId ? 'JD' : res.cvId ? 'PERSONALIZED' : 'TOPIC';
+        const id = res.sessionId || sessionId;
+        const startedAt = timestampToIso(res.startedAt);
+        const meta = readSessionMeta(id);
+        turnCounters.set(id, Math.max(turnCounters.get(id) ?? 0, res.turnCount));
         const session: Session = {
-          id: res.sessionId || sessionId,
-          mode,
+          id,
+          mode: meta?.mode,
           status: res.status === PbSessionStatus.COMPLETED ? 'COMPLETED' : 'IN_PROGRESS',
-          title: `${mode.toLowerCase()} session`,
-          maxTurns: 0,
+          title: meta?.title || fallbackSessionTitle(startedAt),
+          maxTurns: readSessionMaxTurns(id),
           turnsAsked: res.turnCount,
           stateVersion: res.turnCount + 1,
-          createdAt: timestampToIso(res.startedAt),
+          createdAt: startedAt,
         };
         return {
           session,

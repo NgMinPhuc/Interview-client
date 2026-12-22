@@ -47,6 +47,10 @@ export function OverviewPage() {
   const jobsQuery = useQuery({
     queryKey: adminKeys.jobs,
     queryFn: ({ signal }) => api.admin.listBuildJobs({ signal }),
+    refetchInterval: (query) => {
+      const jobs = query.state.data;
+      return jobs?.some((j) => j.status === 'QUEUED' || j.status === 'RUNNING') ? 3_000 : false;
+    },
   });
 
   const recentJobs = jobsQuery.data?.slice(0, 5) ?? [];

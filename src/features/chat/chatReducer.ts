@@ -97,27 +97,27 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
       };
 
     case 'STREAM_START': {
-      const existing = state.turns.some((t) => t.turnNo === action.turnNo);
-      const nextTurns: ChatTurn[] =
-        existing || !state.currentCard
-          ? state.turns
-          : [
-              ...state.turns,
-              {
-                turnNo: action.turnNo,
-                card: state.currentCard,
-                answer: action.answer,
-                feedback: '',
-                status: 'EVALUATING',
-                sources: [],
-              },
-            ];
+      const maxTurnNo = state.turns.reduce((max, t) => Math.max(max, t.turnNo), 0);
+      const turnNo = action.turnNo <= maxTurnNo ? maxTurnNo + 1 : action.turnNo;
+      const nextTurns: ChatTurn[] = !state.currentCard
+        ? state.turns
+        : [
+            ...state.turns,
+            {
+              turnNo,
+              card: state.currentCard,
+              answer: action.answer,
+              feedback: '',
+              status: 'EVALUATING',
+              sources: [],
+            },
+          ];
       return {
         ...state,
         turns: nextTurns,
         currentCard: null,
         phase: 'streaming',
-        streamingTurnNo: action.turnNo,
+        streamingTurnNo: turnNo,
         streamingFeedback: '',
         stateVersion: state.stateVersion + 1,
         error: null,
@@ -132,25 +132,31 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
 
     case 'TURN_NEXT': {
       const { event } = action;
-      const completedTurns: ChatTurn[] = state.turns.map((t) =>
-        t.turnNo === state.streamingTurnNo
-          ? {
-              ...t,
-              status: 'DONE',
-              feedback: state.streamingFeedback,
-              score: event.score ?? t.score,
-              sources: event.sources && event.sources.length > 0 ? event.sources : t.sources,
-              next: { action: event.action, reason: event.reason },
-            }
-          : t,
-      );
+      const completedTurns: ChatTurn[] = state.turns.map((t) => {
+        if (t.turnNo !== state.streamingTurnNo) return t;
+        const sameQuestion = Boolean(event.guardBlocked && event.card && event.card.cardId === t.card.cardId);
+        return {
+          ...t,
+          status: 'DONE',
+          feedback: state.streamingFeedback,
+          score: event.score ?? t.score,
+          sources: event.sources && event.sources.length > 0 ? event.sources : t.sources,
+          next: {
+            action: event.action,
+            reason: sameQuestion ? 'Please answer the current question again.' : event.reason,
+          },
+        };
+      });
 
       const isStop = event.action === 'stop' || !event.card;
       const nextSession: Session | null = state.session
         ? {
             ...state.session,
             status: isStop ? 'COMPLETED' : 'IN_PROGRESS',
-            turnsAsked: isStop ? state.session.turnsAsked : state.session.turnsAsked + 1,
+            turnsAsked:
+              isStop || event.guardBlocked
+                ? state.session.turnsAsked
+                : state.session.turnsAsked + 1,
             stateVersion: event.stateVersion,
           }
         : null;

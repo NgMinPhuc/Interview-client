@@ -4,7 +4,11 @@ import type { CvApi } from '../ports';
 import type { CvProfile, CvSuggestion } from '../types';
 import { call, toApiError } from './errors';
 import { toCvSuggestion } from './interviewMappers';
-import { pageRequest, timestampToIso } from './mappers';
+import { nextPageToken, pageRequest, timestampToIso } from './mappers';
+
+export const AUTO_PROFILE_LABEL = 'auto-profile';
+export const TOPIC_JD_PREFIX = 'Topic: ';
+const LIST_PAGE_SIZE = 20;
 
 function detectFormat(file: File): CvFileFormat {
   const name = file.name.toLowerCase();
@@ -22,11 +26,34 @@ export function createGrpcCv(transport: Transport): CvApi {
 
   async function resolveLatestCvId(signal?: AbortSignal): Promise<string> {
     if (latestCvId) return latestCvId;
-    const res = await client.listCvs({ page: pageRequest(1, '') }, { signal });
-    const first = res.cvs[0];
-    if (!first) return '';
-    latestCvId = first.cvId;
-    return latestCvId;
+    let cursor = '';
+    for (;;) {
+      const res = await client.listCvs({ page: pageRequest(LIST_PAGE_SIZE, cursor) }, { signal });
+      const match = res.cvs.find((cv) => cv.label !== AUTO_PROFILE_LABEL);
+      if (match) {
+        latestCvId = match.cvId;
+        return latestCvId;
+      }
+      const next = nextPageToken(res.page);
+      if (!next) return '';
+      cursor = next;
+    }
+  }
+
+  async function resolveLatestJdId(signal?: AbortSignal): Promise<string> {
+    if (latestJdId) return latestJdId;
+    let cursor = '';
+    for (;;) {
+      const res = await client.listJds({ page: pageRequest(LIST_PAGE_SIZE, cursor) }, { signal });
+      const match = res.jds.find((jd) => !jd.title.startsWith(TOPIC_JD_PREFIX));
+      if (match) {
+        latestJdId = match.jdId;
+        return latestJdId;
+      }
+      const next = nextPageToken(res.page);
+      if (!next) return '';
+      cursor = next;
+    }
   }
 
   return {
@@ -64,7 +91,9 @@ export function createGrpcCv(transport: Transport): CvApi {
         const signal = opts?.signal;
         const cvId = await resolveLatestCvId(signal);
         if (!cvId) return null;
-        const res = await client.getProfile({ cvId, jdId: latestJdId }, { signal });
+        if (opts?.jdId) latestJdId = opts.jdId;
+        const jdId = opts?.jdId || (await resolveLatestJdId(signal));
+        const res = await client.getProfile({ cvId, jdId }, { signal });
         const profile = res.profile;
         if (!profile) return null;
         const gapSet = new Set(profile.gapSkillIds);

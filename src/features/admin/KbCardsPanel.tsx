@@ -1,4 +1,4 @@
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { describeError, type KbCard } from '../../api';
 import { useApi } from '../../api/ApiProvider';
@@ -36,11 +36,18 @@ export function KbCardsPanel() {
     status: status || undefined,
   };
 
-  const cardsQuery = useQuery({
+  const cardsQuery = useInfiniteQuery({
     queryKey: adminKeys.cards(filter),
-    queryFn: ({ signal }) => api.admin.listCards(filter, { signal }),
-    placeholderData: keepPreviousData,
+    initialPageParam: undefined as string | undefined,
+    queryFn: ({ pageParam, signal }) =>
+      api.admin.listCards({ ...filter, cursor: pageParam }, { signal }),
+    getNextPageParam: (lastPage) => lastPage.nextCursor,
   });
+
+  const rows = cardsQuery.data?.pages.flatMap((page) => page.items) ?? [];
+  const lastPage = cardsQuery.data?.pages[cardsQuery.data.pages.length - 1];
+  const totalSize = lastPage?.totalSize;
+  const isPartial = cardsQuery.data?.pages.some((page) => page.partial) ?? false;
 
   const rejectMutation = useMutation({
     mutationFn: (cardId: string) => api.admin.rejectCard(cardId),
@@ -141,13 +148,32 @@ export function KbCardsPanel() {
         ) : cardsQuery.error ? (
           <ErrorBox message={describeError(cardsQuery.error)} onRetry={() => void cardsQuery.refetch()} />
         ) : (
-          <DataTable
-            caption="Knowledge base cards"
-            columns={columns}
-            rows={cardsQuery.data}
-            getRowKey={(row) => row.id}
-            emptyMessage="No matching cards"
-          />
+          <div className="space-y-3">
+            <p className="m-0 font-mono text-xs text-muted">
+              {totalSize !== undefined
+                ? `Showing ${rows.length} of ${totalSize}`
+                : `Showing ${rows.length}`}
+              {isPartial ? ' (partial results — scan limit reached; load more to continue)' : ''}
+            </p>
+            <DataTable
+              caption="Knowledge base cards"
+              columns={columns}
+              rows={rows}
+              getRowKey={(row) => row.id}
+              emptyMessage="No matching cards"
+            />
+            {cardsQuery.hasNextPage ? (
+              <div className="flex justify-center">
+                <Button
+                  variant="ghost"
+                  loading={cardsQuery.isFetchingNextPage}
+                  onClick={() => void cardsQuery.fetchNextPage()}
+                >
+                  Load more
+                </Button>
+              </div>
+            ) : null}
+          </div>
         )}
       </div>
     </Panel>

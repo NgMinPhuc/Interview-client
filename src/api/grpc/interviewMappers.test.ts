@@ -11,7 +11,7 @@ import {
   SkillScoreSchema,
 } from '../../gen/common/common_pb';
 import { AdminCardSchema, AdminNuggetSchema, BuildJobStatus, GetBuildJobResponseSchema } from '../../gen/ai/admin_service_pb';
-import { CvSuggestionSchema, SuggestionGuardStatus } from '../../gen/cv/cv_service_pb';
+import { CvSuggestionSchema, SuggestionGuardStatus, SuggestionKind } from '../../gen/cv/cv_service_pb';
 import {
   QuestionPromptSchema,
   SessionReportSchema,
@@ -27,6 +27,8 @@ import {
   toReport,
   toSession,
   toSource,
+  writeSessionMaxTurns,
+  writeSessionMeta,
 } from './interviewMappers';
 
 const chunk = create(ChunkRefSchema, { chunkId: 'c1', documentTitle: 'Go Spec', headingPath: 'A > B', text: 'snippet' });
@@ -52,10 +54,12 @@ describe('interview mappers', () => {
     expect(card).toEqual({ cardId: 'k1', skillId: 'go', difficulty: 0, question: 'Why?' });
   });
 
-  it('derives mode and status from a session summary', () => {
-    const s = toSession(
+  it('uses fallback title and omits mode for unknown sessions, and restores saved metadata', () => {
+    localStorage.clear();
+    sessionStorage.clear();
+    const unknown = toSession(
       create(SessionSummarySchema, {
-        sessionId: 's1',
+        sessionId: 's-unknown',
         cvId: 'cv1',
         jdId: 'jd1',
         status: SessionStatus.ACTIVE,
@@ -63,9 +67,58 @@ describe('interview mappers', () => {
         startedAt: timestampFromDate(new Date('2026-11-30T00:00:00.000Z')),
       }),
     );
-    expect(s).toMatchObject({ id: 's1', mode: 'JD', status: 'IN_PROGRESS', turnsAsked: 3, createdAt: '2026-11-30T00:00:00.000Z' });
-    expect(toSession(create(SessionSummarySchema, { cvId: 'cv1' })).mode).toBe('PERSONALIZED');
-    expect(toSession(create(SessionSummarySchema, {})).mode).toBe('TOPIC');
+    expect(unknown).toMatchObject({
+      id: 's-unknown',
+      mode: undefined,
+      title: 'Phiên phỏng vấn 2026-11-30',
+      status: 'IN_PROGRESS',
+      turnsAsked: 3,
+      maxTurns: 0,
+      createdAt: '2026-11-30T00:00:00.000Z',
+    });
+
+    writeSessionMeta('s-known', { mode: 'TOPIC', title: 'go concurrency' });
+    writeSessionMaxTurns('s-known', 5);
+    const known = toSession(
+      create(SessionSummarySchema, {
+        sessionId: 's-known',
+        cvId: 'cv1',
+        jdId: 'jd1',
+        status: SessionStatus.ACTIVE,
+        turnCount: 2,
+        startedAt: timestampFromDate(new Date('2026-11-30T00:00:00.000Z')),
+      }),
+    );
+    expect(known).toMatchObject({
+      id: 's-known',
+      mode: 'TOPIC',
+      title: 'go concurrency',
+      maxTurns: 5,
+      turnsAsked: 2,
+    });
+  });
+
+  it('maps skillId, kind, and rationale on CvSuggestion', () => {
+    const sug = toCvSuggestion(
+      create(CvSuggestionSchema, {
+        skillId: 'postgres.indexing',
+        kind: SuggestionKind.STUDY_RECOMMENDATION,
+        section: CvPassageType.EXPERIENCE,
+        originalText: 'Used Postgres',
+        suggestedText: '',
+        rationale: 'Review B-tree composite index ordering.',
+        studyMaterials: [chunk],
+        guardStatus: SuggestionGuardStatus.PASSED,
+      }),
+    );
+    expect(sug).toMatchObject({
+      skillId: 'postgres.indexing',
+      kind: 'STUDY_RECOMMENDATION',
+      original: 'Used Postgres',
+      rewritten: '',
+      rationale: 'Review B-tree composite index ordering.',
+      verdict: 'PASS',
+    });
   });
 
   it('splits nuggets by label in a report', () => {
@@ -117,7 +170,9 @@ describe('ai admin mappers', () => {
     const job = toBuildJob(
       create(GetBuildJobResponseSchema, { jobId: 'j', status: BuildJobStatus.COMPLETED, totalItems: 4, processedItems: 2 }),
     );
-    expect(job).toMatchObject({ id: 'j', status: 'DONE', progress: 0.5 });
+    expect(job).toMatchObject({ id: 'j', status: 'DONE', progress: 1 });
+    const running = create(GetBuildJobResponseSchema, { status: BuildJobStatus.RUNNING, totalItems: 4, processedItems: 2 });
+    expect(toBuildJob(running).progress).toBe(0.5);
     expect(toBuildJob(create(GetBuildJobResponseSchema, { status: BuildJobStatus.RUNNING })).progress).toBe(0);
   });
 });

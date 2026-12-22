@@ -221,4 +221,37 @@ describe('chatReducer', () => {
     expect(errored.streamingFeedback).toBe('');
     expect(errored.error).toBe('Stream interrupted');
   });
+
+  it('C13/C14: guard-blocked turn keeps turnsAsked unchanged, prompts retry on same question, and assigns unique turnNo', () => {
+    let state = chatReducer(INITIAL_CHAT_STATE, {
+      type: 'SESSION_STARTED',
+      session: { ...baseSession, turnsAsked: 0 },
+      firstCard: card1,
+    });
+
+    state = chatReducer(state, { type: 'STREAM_START', turnNo: 1, answer: 'off-topic' });
+    state = chatReducer(state, { type: 'FEEDBACK_DELTA', text: 'Answer was off-topic for the current question.' });
+    state = chatReducer(state, {
+      type: 'TURN_NEXT',
+      event: {
+        type: 'next',
+        action: 'advance',
+        reason: 'Next action: advance',
+        card: card1,
+        stateVersion: 2,
+        guardBlocked: true,
+      },
+    });
+
+    expect(state.session?.turnsAsked).toBe(0);
+    expect(state.turns).toHaveLength(1);
+    expect(state.turns[0]?.score).toBeUndefined();
+    expect(state.turns[0]?.next?.reason).toBe('Please answer the current question again.');
+
+    // Even if a duplicate turnNo=1 is dispatched, STREAM_START creates a distinct turnNo=2
+    state = chatReducer(state, { type: 'STREAM_START', turnNo: 1, answer: 'Use context.WithCancel' });
+    expect(state.turns).toHaveLength(2);
+    expect(state.turns[1]?.turnNo).toBe(2);
+    expect(state.streamingTurnNo).toBe(2);
+  });
 });

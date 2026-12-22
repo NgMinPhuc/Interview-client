@@ -9,6 +9,7 @@ const CODE_MAP: Partial<Record<Code, ApiErrorCode>> = {
   [Code.FailedPrecondition]: 'INVALID_ARGUMENT',
   [Code.AlreadyExists]: 'ALREADY_EXISTS',
   [Code.Unavailable]: 'UNAVAILABLE',
+  [Code.ResourceExhausted]: 'UNAVAILABLE',
   [Code.DeadlineExceeded]: 'UNAVAILABLE',
   [Code.Canceled]: 'UNAVAILABLE',
   [Code.Unimplemented]: 'UNIMPLEMENTED',
@@ -29,6 +30,9 @@ const FALLBACK_MESSAGES: Record<ApiErrorCode, string> = {
 export function toApiError(e: unknown): ApiError {
   if (e instanceof ApiError) return e;
   const err = ConnectError.from(e);
+  if (err.code === Code.ResourceExhausted) {
+    return new ApiError('UNAVAILABLE', 'Too many requests. Please wait a minute and try again.');
+  }
   const code = CODE_MAP[err.code] ?? 'INTERNAL';
   const detail = err.rawMessage.trim();
   const userSafe = code === 'INTERNAL' || code === 'UNAVAILABLE' || !detail;

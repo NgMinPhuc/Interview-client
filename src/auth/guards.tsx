@@ -10,7 +10,7 @@ interface GuardProps {
 
 /** Renders children (or the nested routes) only for a signed-in user. */
 export function RequireAuth({ children }: GuardProps) {
-  const { status } = useAuth();
+  const { status, accountDeleted } = useAuth();
   const location = useLocation();
 
   if (status === 'loading') {
@@ -21,6 +21,9 @@ export function RequireAuth({ children }: GuardProps) {
     );
   }
   if (status === 'anonymous') {
+    if (accountDeleted) {
+      return <Navigate to="/" replace />;
+    }
     const next = encodeURIComponent(location.pathname + location.search);
     return <Navigate to={`/login?next=${next}`} replace />;
   }

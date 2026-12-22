@@ -140,10 +140,15 @@ describe('ChatPage', () => {
     await user.click(await screen.findByRole('button', { name: /^PERSONALIZED/i }));
     const fileInput = screen.getByLabelText(/cv file/i);
 
-    const badTypeFile = new File(['%PDF-1.4'], 'resume.pdf', { type: 'application/pdf' });
+    const badTypeFile = new File(['pngdata'], 'photo.png', { type: 'image/png' });
     await user.upload(fileInput, badTypeFile);
     expect(await screen.findByText(/Unsupported file type/i)).toBeInTheDocument();
-    expect(screen.queryByText(/Selected: resume\.pdf/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Selected: photo\.png/)).not.toBeInTheDocument();
+
+    const pdfFile = new File(['%PDF-1.4'], 'resume.pdf', { type: 'application/pdf' });
+    await user.upload(fileInput, pdfFile);
+    expect(await screen.findByText(/Selected: resume\.pdf/)).toBeInTheDocument();
+    expect(screen.getByLabelText(/cv text/i)).toHaveValue('');
 
     const oversizedFile = new File(['a'.repeat(101 * 1024)], 'huge.txt', { type: 'text/plain' });
     await user.upload(fileInput, oversizedFile);
@@ -232,7 +237,7 @@ describe('ChatPage', () => {
     expect(within(identitySection).getByText('CANDIDATE')).toBeInTheDocument();
     expect(within(identitySection).getByText('ACTIVE')).toBeInTheDocument();
 
-    expect(screen.getByRole('link', { name: 'Open Interview Chat' })).toHaveAttribute('href', '/app');
+    expect(screen.getByRole('link', { name: 'Open Interview Chat' })).toHaveAttribute('href', '/app/interview');
     expect(screen.getByRole('link', { name: 'Launch CV Studio' })).toHaveAttribute('href', '/app/cv');
     expect(screen.getByRole('link', { name: 'Explore Reports' })).toHaveAttribute('href', '/app/reports');
   });
@@ -256,9 +261,56 @@ describe('ChatPage', () => {
     expect(within(proCard).getByRole('button', { name: 'Current Plan' })).toBeDisabled();
     expect(screen.getByText(/Plan updated to Pro/i)).toBeInTheDocument();
 
-    // Mock payment method and invoice history
-    expect(screen.getByText('Visa •••• 4242')).toBeInTheDocument();
-    expect(screen.getByText('INV-2026-004')).toBeInTheDocument();
+    // Empty states for saved payment method and invoice history (no fake card or invoices)
+    expect(screen.queryByText('Visa •••• 4242')).not.toBeInTheDocument();
+    expect(screen.queryByText('INV-2026-004')).not.toBeInTheDocument();
+    expect(screen.getByText('No payment method saved')).toBeInTheDocument();
+    expect(screen.getByText('No invoices yet')).toBeInTheDocument();
+  });
+
+  it('validates required inputs in NewSessionForm before calling the API', async () => {
+    const user = userEvent.setup();
+    await renderApp('dev', '/app/interview');
+
+    await user.click(await screen.findByRole('button', { name: 'Start interview' }));
+    expect(await screen.findByText(/Vui lòng nhập chủ đề phỏng vấn/i)).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /^JD/i }));
+    await user.click(screen.getByRole('button', { name: 'Start interview' }));
+    expect(await screen.findByText(/Vui lòng nhập mô tả công việc/i)).toBeInTheDocument();
+  });
+
+  it('falls back to execCommand copy in CV Studio when navigator.clipboard is undefined', async () => {
+    const user = userEvent.setup();
+    await renderApp('dev', '/app/cv');
+
+    await user.type(await screen.findByLabelText(/upload cv/i), 'Built Go and React services.');
+    await user.click(screen.getByRole('button', { name: 'Save CV' }));
+    expect(await screen.findByText('go.concurrency')).toBeInTheDocument();
+
+    const diffBoard = screen.getByRole('region', { name: 'Side-by-side diff review board' });
+    await user.click(within(diffBoard).getByRole('button', { name: 'Suggest improvements' }));
+    expect(await within(diffBoard).findByText('Experience > Payments API')).toBeInTheDocument();
+
+    const originalClipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+    const originalExecCommand = document.execCommand;
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: undefined,
+    });
+    document.execCommand = () => true;
+    try {
+      const copyButtons = within(diffBoard).getAllByRole('button', { name: 'Copy rewrite' });
+      await user.click(copyButtons[0]!);
+      expect(await within(diffBoard).findByRole('button', { name: 'Copied' })).toBeInTheDocument();
+    } finally {
+      document.execCommand = originalExecCommand;
+      if (originalClipboard) {
+        Object.defineProperty(navigator, 'clipboard', originalClipboard);
+      } else {
+        Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined });
+      }
+    }
   });
 
   it('does not show Copied in CV Studio when clipboard API is unavailable or rejects', async () => {
