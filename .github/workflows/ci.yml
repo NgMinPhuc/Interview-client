@@ -96,15 +96,15 @@ jobs:
             fi
           done
 
-  docker-push:
-    name: Build & Push GHCR (dev)
-    needs: [web]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
+  docker-build:
+    name: Build image
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     permissions:
       contents: read
       packages: write
+    outputs:
+      digest: ${{ steps.build.outputs.digest }}
     steps:
       - uses: actions/checkout@v7
 
@@ -115,12 +115,40 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Build and push image
+      - uses: docker/setup-buildx-action@v4
+
+      # Runs beside the tests; pull requests only build, dev also pushes :build.
+      - name: Build image
+        id: build
         uses: docker/build-push-action@v7
         with:
           context: .
-          push: true
-          tags: ghcr.io/ngminphuc/interview-client:dev
+          push: ${{ github.event_name == 'push' && github.ref == 'refs/heads/dev' }}
+          tags: ghcr.io/ngminphuc/interview-client:build
           build-args: |
             VITE_API_MODE=grpc
             VITE_API_BASE_URL=/
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  promote:
+    name: Tag image as dev
+    needs: [web, docker-build]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      packages: write
+    steps:
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/setup-buildx-action@v4
+      # Only a commit whose checks passed gets the :dev tag that servers pull.
+      - name: Point :dev at the tested image
+        env:
+          IMAGE: ghcr.io/ngminphuc/interview-client
+          DIGEST: ${{ needs.docker-build.outputs.digest }}
+        run: docker buildx imagetools create -t "$IMAGE:dev" "$IMAGE@$DIGEST"
