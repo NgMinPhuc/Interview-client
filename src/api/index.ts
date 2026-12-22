@@ -10,10 +10,8 @@ export type ApiMode = 'mock' | 'grpc';
 /** Independently switchable backends. `kb` is ai.AdminService (cards, jobs, ingest, stats). */
 export type PortName = 'auth' | 'adminUsers' | 'interview' | 'cv' | 'kb';
 
-/** Ports that have a gRPC adapter. */
+/** Ports that have a gRPC adapter (all ports). */
 export const GRPC_PORTS: readonly PortName[] = ['auth', 'adminUsers', 'interview', 'cv', 'kb'];
-
-const ALL_PORTS: readonly PortName[] = ['auth', 'adminUsers', 'interview', 'cv', 'kb'];
 
 const PORT_ENV: Record<PortName, string> = {
   auth: 'VITE_API_MODE_AUTH',
@@ -25,7 +23,7 @@ const PORT_ENV: Record<PortName, string> = {
 
 export interface ApiConfig {
   mode: ApiMode;
-  /** Per-port backend; defaults to `mode` for ports with a gRPC adapter, mock otherwise. */
+  /** Per-port backend override; defaults to `mode`. */
   ports?: Partial<Record<PortName, ApiMode>>;
   /** Required when any port is 'grpc'. */
   baseUrl?: string;
@@ -39,16 +37,11 @@ function parseMode(name: string, value: string): ApiMode {
   return value;
 }
 
-/** Resolve each port's backend. Asking for gRPC on a port without an adapter fails fast. */
+/** Resolve each port's backend. */
 export function resolvePorts(config: Pick<ApiConfig, 'mode' | 'ports'>): Record<PortName, ApiMode> {
   const resolved = {} as Record<PortName, ApiMode>;
-  for (const port of ALL_PORTS) {
-    const hasAdapter = GRPC_PORTS.includes(port);
-    const wanted = config.ports?.[port] ?? (hasAdapter ? config.mode : 'mock');
-    if (wanted === 'grpc' && !hasAdapter) {
-      throw new Error(`Port '${port}' has no gRPC backend yet; keep it on 'mock'.`);
-    }
-    resolved[port] = wanted;
+  for (const port of GRPC_PORTS) {
+    resolved[port] = config.ports?.[port] ?? config.mode;
   }
   return resolved;
 }
@@ -59,7 +52,7 @@ export function readApiEnv(
 ): Pick<ApiConfig, 'mode' | 'baseUrl' | 'ports'> {
   const mode = parseMode('VITE_API_MODE', env.VITE_API_MODE || 'mock');
   const ports: Partial<Record<PortName, ApiMode>> = {};
-  for (const port of ALL_PORTS) {
+  for (const port of GRPC_PORTS) {
     const raw = env[PORT_ENV[port]];
     if (raw) ports[port] = parseMode(PORT_ENV[port], raw);
   }

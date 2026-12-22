@@ -24,8 +24,8 @@ export function createMockApi(options: MockApiOptions = {}): Api {
 }
 
 /**
- * A mock whose caller is fixed (default: the seeded candidate). Used in grpc
- * mode for ports whose backend has no proto yet (CV, ai.AdminService).
+ * A mock whose caller is fixed (default: the seeded candidate). Used in hybrid
+ * mode for ports overridden to 'mock' while other ports use gRPC.
  */
 export function createDetachedMockApi(userId: string): Api {
   const tokens = createTokenStore({ accessToken: accessTokenFor(userId, Number.MAX_SAFE_INTEGER), refreshToken: '', expiresAt: Number.MAX_SAFE_INTEGER });
