@@ -9,6 +9,7 @@ const CODE_MAP: Partial<Record<Code, ApiErrorCode>> = {
   [Code.FailedPrecondition]: 'INVALID_ARGUMENT',
   [Code.AlreadyExists]: 'ALREADY_EXISTS',
   [Code.Unavailable]: 'UNAVAILABLE',
+  [Code.ResourceExhausted]: 'UNAVAILABLE',
   [Code.DeadlineExceeded]: 'UNAVAILABLE',
   [Code.Canceled]: 'UNAVAILABLE',
   [Code.Unimplemented]: 'UNIMPLEMENTED',

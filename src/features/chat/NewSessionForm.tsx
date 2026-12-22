@@ -10,18 +10,44 @@ interface NewSessionFormProps {
   onCvUploaded?: () => void;
 }
 
-const MAX_CV_FILE_BYTES = 100 * 1024;
-const ALLOWED_CV_EXTENSIONS = ['.txt', '.md', '.text'];
-const ALLOWED_CV_MIME_TYPES = new Set(['', 'text/plain', 'text/markdown', 'text/x-markdown']);
+const MAX_TEXT_CV_FILE_BYTES = 100 * 1024;
+const MAX_BINARY_CV_FILE_BYTES = 5 * 1024 * 1024;
+const TEXT_CV_EXTENSIONS = ['.txt', '.md', '.text'];
+const BINARY_CV_EXTENSIONS = ['.pdf', '.docx'];
+const ALLOWED_TEXT_MIME_TYPES = new Set(['', 'text/plain', 'text/markdown', 'text/x-markdown']);
+const ALLOWED_BINARY_MIME_TYPES = new Set([
+  '',
+  'application/pdf',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  'application/octet-stream',
+]);
+
+function isBinaryCvFile(file: File): boolean {
+  const lowerName = file.name.toLowerCase();
+  return BINARY_CV_EXTENSIONS.some((ext) => lowerName.endsWith(ext));
+}
 
 function validateCvFile(file: File): string | null {
   const lowerName = file.name.toLowerCase();
-  const hasAllowedExt = ALLOWED_CV_EXTENSIONS.some((ext) => lowerName.endsWith(ext));
-  const hasAllowedMime = ALLOWED_CV_MIME_TYPES.has(file.type.toLowerCase());
-  if (!hasAllowedExt || !hasAllowedMime) {
-    return 'Unsupported file type. Choose a .txt, .md, or .text file.';
+  const isBinary = isBinaryCvFile(file);
+  const isText = TEXT_CV_EXTENSIONS.some((ext) => lowerName.endsWith(ext));
+  if (!isBinary && !isText) {
+    return 'Unsupported file type. Choose a .pdf, .docx, .txt, .md, or .text file.';
   }
-  if (file.size > MAX_CV_FILE_BYTES) {
+  const mime = file.type.toLowerCase();
+  if (isBinary) {
+    if (!ALLOWED_BINARY_MIME_TYPES.has(mime)) {
+      return 'Unsupported file type. Choose a .pdf, .docx, .txt, .md, or .text file.';
+    }
+    if (file.size > MAX_BINARY_CV_FILE_BYTES) {
+      return 'CV file is too large (max 5 MB for PDF/DOCX).';
+    }
+    return null;
+  }
+  if (!ALLOWED_TEXT_MIME_TYPES.has(mime)) {
+    return 'Unsupported file type. Choose a .pdf, .docx, .txt, .md, or .text file.';
+  }
+  if (file.size > MAX_TEXT_CV_FILE_BYTES) {
     return 'CV file is too large (max 100 KB).';
   }
   return null;
@@ -85,7 +111,7 @@ export function NewSessionForm({ onStarted, onJdCreated, onCvUploaded }: NewSess
 
     setError(null);
     setCvFile(file);
-    if (typeof file.text === 'function') {
+    if (!isBinaryCvFile(file) && typeof file.text === 'function') {
       try {
         const text = await file.text();
         if (fileReadSeqRef.current === readSeq && text) {
@@ -94,11 +120,22 @@ export function NewSessionForm({ onStarted, onJdCreated, onCvUploaded }: NewSess
       } catch {
         // File will still be uploaded via { file } if text() fails.
       }
+    } else if (isBinaryCvFile(file)) {
+      setCvText('');
     }
   };
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
+    if (mode === 'TOPIC' && !topic.trim()) {
+      setError('Vui lòng nhập chủ đề phỏng vấn trước khi bắt đầu.');
+      return;
+    }
+    if (mode !== 'TOPIC' && !jobDescription.trim()) {
+      setError('Vui lòng nhập mô tả công việc (JD) trước khi bắt đầu.');
+      return;
+    }
+
     submitAbortRef.current?.abort();
     const controller = new AbortController();
     submitAbortRef.current = controller;
@@ -106,15 +143,28 @@ export function NewSessionForm({ onStarted, onJdCreated, onCvUploaded }: NewSess
     setError(null);
     setSubmitting(true);
     try {
+      let uploadedCvId: string | undefined;
       if (mode === 'PERSONALIZED') {
         if (cvFile) {
-          await api.cv.uploadCv({ file: cvFile }, { signal: controller.signal });
+          const uploaded = await api.cv.uploadCv({ file: cvFile }, { signal: controller.signal });
           if (controller.signal.aborted) return;
+          uploadedCvId = uploaded.id;
           onCvUploaded?.();
         } else if (cvText.trim()) {
-          await api.cv.uploadCv({ text: cvText }, { signal: controller.signal });
+          const uploaded = await api.cv.uploadCv({ text: cvText }, { signal: controller.signal });
           if (controller.signal.aborted) return;
+          uploadedCvId = uploaded.id;
           onCvUploaded?.();
+        } else {
+          const existing = await api.cv.getProfile({ signal: controller.signal });
+          if (controller.signal.aborted) return;
+          if (!existing?.id) {
+            setError(
+              'Chế độ PERSONALIZED cần có CV. Vui lòng dán nội dung CV, tải tệp CV hoặc tải CV trong CV Studio trước.',
+            );
+            return;
+          }
+          uploadedCvId = existing.id;
         }
       }
 
@@ -128,9 +178,9 @@ export function NewSessionForm({ onStarted, onJdCreated, onCvUploaded }: NewSess
         {
           mode,
           maxTurns: Number(maxTurns),
-          topic: mode === 'TOPIC' ? topic : undefined,
-          jobDescription: mode !== 'TOPIC' ? jobDescription : undefined,
-          cvText: mode === 'PERSONALIZED' && cvText.trim() ? cvText : undefined,
+          topic: mode === 'TOPIC' ? topic.trim() : undefined,
+          jobDescription: mode !== 'TOPIC' ? jobDescription.trim() : undefined,
+          cvId: uploadedCvId,
         },
         { signal: controller.signal },
       );
@@ -263,12 +313,12 @@ export function NewSessionForm({ onStarted, onJdCreated, onCvUploaded }: NewSess
                   htmlFor={fileInputId}
                   className="font-sans text-xs font-semibold uppercase tracking-wider text-muted"
                 >
-                  cv file
+                  cv file (.pdf, .docx ≤ 5 MB · .txt, .md ≤ 100 KB)
                 </label>
                 <input
                   id={fileInputId}
                   type="file"
-                  accept=".txt,.md,.text"
+                  accept=".pdf,.docx,.txt,.md,.text"
                   onChange={handleFileChange}
                   className="font-sans text-xs text-fg file:mr-3 file:cursor-pointer file:border-2 file:border-border file:bg-elevated file:px-3 file:py-1.5 file:font-sans file:text-xs file:font-medium file:text-fg hover:file:border-border-strong"
                 />

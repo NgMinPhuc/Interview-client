@@ -51,9 +51,18 @@ export function createMockAdmin(db: MockDb): AdminApi {
     },
     async listCards(filter, opts) {
       await guarded(opts?.signal);
-      return db.cards.filter(
+      const filtered = db.cards.filter(
         (c) => (!filter?.skillId || c.skillId === filter.skillId) && (!filter?.status || c.status === filter.status),
       );
+      const pageSize = filter?.pageSize ?? 50;
+      const offset = filter?.cursor ? Number(filter.cursor) || 0 : 0;
+      const items = filtered.slice(offset, offset + pageSize);
+      const nextOffset = offset + items.length;
+      return {
+        items,
+        nextCursor: nextOffset < filtered.length ? String(nextOffset) : undefined,
+        totalSize: filtered.length,
+      };
     },
     async rejectCard(cardId, opts) {
       await guarded(opts?.signal);

@@ -3,13 +3,13 @@ import { useState } from 'react';
 import { Link } from 'react-router';
 import { useApi } from '../../api/ApiProvider';
 import { describeError } from '../../api/errors';
-import type { Session, SessionStatus } from '../../api/types';
+import type { SessionMode, SessionStatus } from '../../api/types';
 import { useAuth } from '../../auth';
 import { AsciiSpinner, Badge, type BadgeTone, EmptyState, ErrorBox } from '../../ui';
 import { ReportPanel } from './ReportPanel';
 import { CandidateLayout } from './CandidateLayout';
 
-const MODE_TONE: Record<Session['mode'], BadgeTone> = {
+const MODE_TONE: Record<SessionMode, BadgeTone> = {
   TOPIC: 'accent',
   JD: 'warn',
   PERSONALIZED: 'neutral',
@@ -179,10 +179,12 @@ export function ReportsPage() {
                           </div>
 
                           <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
-                            <Badge tone={MODE_TONE[session.mode]}>{session.mode}</Badge>
+                            {session.mode ? <Badge tone={MODE_TONE[session.mode]}>{session.mode}</Badge> : <span />}
                             <div className="flex items-center gap-2 font-mono text-[11px] text-muted">
                               <span>
-                                {session.turnsAsked}/{session.maxTurns} turns
+                                {session.maxTurns > 0
+                                  ? `${session.turnsAsked}/${session.maxTurns} turns`
+                                  : `${session.turnsAsked} lượt`}
                               </span>
                               <span aria-hidden="true">·</span>
                               <span>{formatDate(session.createdAt)}</span>
@@ -206,8 +208,11 @@ export function ReportsPage() {
                         {selectedSession.title}
                       </p>
                       <p className="m-0 font-mono text-xs text-muted">
-                        {selectedSession.mode} · {selectedSession.turnsAsked}/
-                        {selectedSession.maxTurns} turns · {formatDate(selectedSession.createdAt)}
+                        {selectedSession.mode ? `${selectedSession.mode} · ` : ''}
+                        {selectedSession.maxTurns > 0
+                          ? `${selectedSession.turnsAsked}/${selectedSession.maxTurns} turns`
+                          : `${selectedSession.turnsAsked} lượt`}{' '}
+                        · {formatDate(selectedSession.createdAt)}
                       </p>
                     </div>
                     <Badge tone={STATUS_TONE[selectedSession.status]}>

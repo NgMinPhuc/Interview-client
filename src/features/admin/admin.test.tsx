@@ -333,4 +333,69 @@ describe('AdminPage', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Close assistant' }));
     expect(screen.queryByRole('dialog', { name: 'Admin Assistant' })).not.toBeInTheDocument();
   });
+
+  it('M1: shows card count summary and loads more pages on click at /admin/kb', async () => {
+    const user = userEvent.setup();
+    const ctx = createTestApi();
+    vi.spyOn(ctx.api.admin, 'listCards')
+      .mockResolvedValueOnce({
+        items: [
+          {
+            id: 'card_p1',
+            skillId: 'go.concurrency',
+            question: 'Page 1 question',
+            nuggets: ['n1'],
+            status: 'ACTIVE',
+            verified: true,
+          },
+        ],
+        nextCursor: 'cursor-2',
+        totalSize: 2,
+      })
+      .mockResolvedValueOnce({
+        items: [
+          {
+            id: 'card_p2',
+            skillId: 'go.concurrency',
+            question: 'Page 2 question',
+            nuggets: ['n2'],
+            status: 'ACTIVE',
+            verified: true,
+          },
+        ],
+        nextCursor: undefined,
+        totalSize: 2,
+      });
+
+    await renderAdmin({ ctx, route: '/admin/kb' });
+    expect(await screen.findByText('card_p1')).toBeInTheDocument();
+    expect(screen.getByText('Showing 1 of 2')).toBeInTheDocument();
+
+    const loadMore = screen.getByRole('button', { name: 'Load more' });
+    await user.click(loadMore);
+
+    expect(await screen.findByText('card_p2')).toBeInTheDocument();
+    expect(screen.getByText('Showing 2 of 2')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Load more' })).not.toBeInTheDocument();
+  });
+
+  it('M3: states on /admin/jobs that it lists jobs started from this browser', async () => {
+    await renderAdmin({ route: '/admin/jobs' });
+    expect(await screen.findByText(/Lists jobs started from this browser/i)).toBeInTheDocument();
+  });
+
+  it('M4: displays em dash when sessions stat is omitted on /admin', async () => {
+    const ctx = createTestApi();
+    vi.spyOn(ctx.api.admin, 'getStats').mockResolvedValueOnce({
+      users: 10,
+      activeCards: 100,
+      rejectedCards: 5,
+      runningJobs: 1,
+    });
+
+    await renderAdmin({ ctx, route: '/admin' });
+    const statsSection = await screen.findByRole('region', { name: 'System stats' });
+    await within(statsSection).findByText('Sessions');
+    expect(within(statsSection).getByText('Sessions').closest('div')).toHaveTextContent('—');
+  });
 });

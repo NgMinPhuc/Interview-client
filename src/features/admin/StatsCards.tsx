@@ -48,8 +48,16 @@ function useCountUp(target: number, durationMs = 420): number {
   return reduced || target === 0 ? target : value;
 }
 
-function AnimatedStatCard({ metric, value, index }: { metric: StatMetric; value: number; index: number }) {
-  const display = useCountUp(value);
+function AnimatedStatCard({
+  metric,
+  value,
+  index,
+}: {
+  metric: StatMetric;
+  value: number | undefined;
+  index: number;
+}) {
+  const display = useCountUp(value ?? 0);
   return (
     <div
       className="adm-card adm-card-interactive adm-rise p-4"
@@ -60,7 +68,7 @@ function AnimatedStatCard({ metric, value, index }: { metric: StatMetric; value:
         <span>{metric.label}</span>
       </dt>
       <dd className={`m-0 mt-2.5 font-sans text-3xl font-bold leading-none tabular-nums ${metric.toneClass}`}>
-        {display}
+        {value === undefined ? '—' : display}
       </dd>
     </div>
   );

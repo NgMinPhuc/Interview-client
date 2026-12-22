@@ -33,7 +33,7 @@ export type TurnStatus = 'ASKED' | 'EVALUATING' | 'DONE' | 'RETRY';
 
 export interface Session {
   id: string;
-  mode: SessionMode;
+  mode?: SessionMode;
   status: SessionStatus;
   title: string;
   maxTurns: number;
@@ -137,10 +137,15 @@ export interface CvProfile {
   updatedAt: string;
 }
 
+export type CvSuggestionKind = 'REWRITE' | 'ADD_FROM_EVIDENCE' | 'STUDY_RECOMMENDATION';
+
 export interface CvSuggestion {
+  skillId?: string;
+  kind?: CvSuggestionKind;
   section: string;
   original: string;
   rewritten: string;
+  rationale?: string;
   sources: Source[];
   verdict: 'PASS' | 'DOWNGRADED';
 }
@@ -180,7 +185,7 @@ export interface IngestDocumentsResult {
 
 export interface AdminStats {
   users: number;
-  sessions: number;
+  sessions?: number;
   activeCards: number;
   rejectedCards: number;
   runningJobs: number;
@@ -191,6 +196,7 @@ export interface CreateSessionInput {
   jobDescription?: string;
   topic?: string;
   cvText?: string;
+  cvId?: string;
   maxTurns?: number;
 }
 
@@ -203,4 +209,6 @@ export interface SessionDetail {
 export interface Page<T> {
   items: T[];
   nextCursor?: string;
+  totalSize?: number;
+  partial?: boolean;
 }

@@ -144,7 +144,7 @@ describe('hybrid mode wiring', () => {
       baseUrl: 'http://localhost:8080',
       tokens: createTokenStore(),
     });
-    expect((await api.admin.listCards()).length).toBeGreaterThan(0);
+    expect((await api.admin.listCards()).items.length).toBeGreaterThan(0);
     expect((await api.interview.listSessions()).items).toBeDefined();
     expect(await api.cv.getProfile()).toBeNull();
   });
