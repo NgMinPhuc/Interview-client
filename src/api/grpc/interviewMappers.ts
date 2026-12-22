@@ -272,11 +272,14 @@ export function toBuildJobStatus(s: BuildJobStatus): BuildJob['status'] {
 
 /** The job response has no skill list, so `skillIds` is empty. */
 export function toBuildJob(j: GetBuildJobResponse): BuildJob {
+  const status = toBuildJobStatus(j.status);
+  // Items skipped because a skill already has enough cards are not counted as processed.
+  const counted = j.totalItems > 0 ? Math.min(j.processedItems / j.totalItems, 1) : 0;
   return {
     id: j.jobId,
     skillIds: [],
-    status: toBuildJobStatus(j.status),
-    progress: j.totalItems > 0 ? Math.min(j.processedItems / j.totalItems, 1) : 0,
+    status,
+    progress: status === 'DONE' ? 1 : counted,
     createdAt: timestampToIso(j.startedAt),
   };
 }
