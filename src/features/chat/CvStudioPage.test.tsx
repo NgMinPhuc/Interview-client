@@ -4,7 +4,7 @@ import type { Api } from '../../api/ports';
 import type { CvSuggestion } from '../../api/types';
 import { createTestApi, renderSignedIn } from '../../test/utils';
 import { CvStudioPage } from './CvStudioPage';
-import { formatRedactedTokens, stripBasicMarkdown } from './cvDisplay';
+import { cleanSourcePassage, formatRedactedTokens, stripBasicMarkdown } from './cvDisplay';
 
 async function renderCvStudio(overrideCv: Partial<Api['cv']>) {
   const { tokens, api: base } = createTestApi();
@@ -73,6 +73,7 @@ describe('CvStudioPage display fixes (B10, B11a, B11b, B11c, B11d)', () => {
         skills: [],
         gaps: [],
         updatedAt: '2026-01-01T00:00:00.000Z',
+        activeJd: { id: 'jd-empty', title: 'Backend Engineer' },
       }),
       createJd: async () => ({ jdId: 'jd-empty' }),
       async *suggestImprovements() {
@@ -80,7 +81,8 @@ describe('CvStudioPage display fixes (B10, B11a, B11b, B11c, B11d)', () => {
       },
     });
 
-    fireEvent.click(await screen.findByRole('button', { name: /Suggest improvements/i }));
+    await screen.findByText(/Using saved JD:/i);
+    fireEvent.click(screen.getByRole('button', { name: /Suggest improvements/i }));
 
     expect(
       await screen.findByText('Chưa có gợi ý nào cho mô tả công việc này'),
@@ -123,13 +125,15 @@ describe('CvStudioPage display fixes (B10, B11a, B11b, B11c, B11d)', () => {
         skills: [{ skillId: 'go.concurrency', level: 'STRONG' }],
         gaps: [],
         updatedAt: '2026-01-01T00:00:00.000Z',
+        activeJd: { id: 'jd-1', title: 'Go Engineer' },
       }),
       async *suggestImprovements() {
         yield suggestion;
       },
     });
 
-    fireEvent.click(await screen.findByRole('button', { name: /Suggest improvements/i }));
+    await screen.findByText(/Using saved JD:/i);
+    fireEvent.click(screen.getByRole('button', { name: /Suggest improvements/i }));
 
     const originalText = await screen.findByText('Portfolio at [link hidden] and [email hidden]');
     expect(originalText.className).toContain('break-words');
@@ -177,6 +181,7 @@ describe('CvStudioPage display fixes (B10, B11a, B11b, B11c, B11d)', () => {
         skills: [{ skillId: 'docker', level: 'STRONG' }],
         gaps: ['kubernetes'],
         updatedAt: '2026-01-01T00:00:00.000Z',
+        activeJd: { id: 'jd-1', title: 'Platform Engineer' },
       }),
       async *suggestImprovements() {
         yield studyCard;
@@ -184,7 +189,8 @@ describe('CvStudioPage display fixes (B10, B11a, B11b, B11c, B11d)', () => {
       },
     });
 
-    fireEvent.click(await screen.findByRole('button', { name: /Suggest improvements/i }));
+    await screen.findByText(/Using saved JD:/i);
+    fireEvent.click(screen.getByRole('button', { name: /Suggest improvements/i }));
 
     expect(await screen.findByText('Study recommendation')).toBeInTheDocument();
     const passBadges = screen.getAllByText('PASS');
@@ -215,13 +221,15 @@ describe('CvStudioPage display fixes (B10, B11a, B11b, B11c, B11d)', () => {
         skills: [{ skillId: 'python', level: 'STRONG' }],
         gaps: [],
         updatedAt: '2026-01-01T00:00:00.000Z',
+        activeJd: { id: 'jd-1', title: 'Python Engineer' },
       }),
       async *suggestImprovements() {
         yield suggestion;
       },
     });
 
-    fireEvent.click(await screen.findByRole('button', { name: /Suggest improvements/i }));
+    await screen.findByText(/Using saved JD:/i);
+    fireEvent.click(screen.getByRole('button', { name: /Suggest improvements/i }));
 
     const originalEl = await screen.findByText(/Built API service/);
     expect(originalEl.className).toContain('whitespace-pre-wrap');
@@ -238,5 +246,187 @@ describe('CvStudioPage display fixes (B10, B11a, B11b, B11c, B11d)', () => {
     await waitFor(() => {
       expect(writeText).toHaveBeenCalledWith('June 2026\n• Built REST API\n• Maintained __init__ and a * b');
     });
+  });
+
+  it('C7: saving a new CV clears old suggestions and shows gaps of the new CV without reload', async () => {
+    let currentCv = 'cv-a';
+    await renderCvStudio({
+      getProfile: async () =>
+        currentCv === 'cv-a'
+          ? {
+              id: 'cv-a',
+              skills: [{ skillId: 'go', level: 'STRONG' }],
+              gaps: ['kafka'],
+              updatedAt: '2026-01-01T00:00:00.000Z',
+              activeJd: { id: 'jd-1', title: 'Backend Engineer' },
+            }
+          : {
+              id: 'cv-b',
+              skills: [{ skillId: 'rust', level: 'STRONG' }],
+              gaps: ['postgresql'],
+              updatedAt: '2026-01-02T00:00:00.000Z',
+              activeJd: { id: 'jd-1', title: 'Backend Engineer' },
+            },
+      uploadCv: async () => {
+        currentCv = 'cv-b';
+        return {
+          id: 'cv-b',
+          skills: [{ skillId: 'rust', level: 'STRONG' }],
+          gaps: [],
+          updatedAt: '2026-01-02T00:00:00.000Z',
+        };
+      },
+      async *suggestImprovements() {
+        yield {
+          skillId: 'go',
+          kind: 'REWRITE',
+          section: 'Experience',
+          original: 'Old CV bullet',
+          rewritten: 'Old CV rewrite',
+          sources: [],
+          verdict: 'PASS',
+        };
+      },
+    });
+
+    await screen.findByText(/Using saved JD:/i);
+    fireEvent.click(screen.getByRole('button', { name: /Suggest improvements/i }));
+    expect(await screen.findByText('Old CV rewrite')).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText(/Update CV/i), { target: { value: 'New Rust CV' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save CV' }));
+
+    await waitFor(() => {
+      expect(screen.queryByText('Old CV rewrite')).not.toBeInTheDocument();
+    });
+    expect(await screen.findByText('postgresql')).toBeInTheDocument();
+  });
+
+  it('C11: shows saved JD title clearly and never uses a JD silently when none exists', async () => {
+    const suggestSpy = vi.fn();
+    await renderCvStudio({
+      getProfile: async () => ({
+        id: 'cv-1',
+        skills: [{ skillId: 'go', level: 'STRONG' }],
+        gaps: [],
+        updatedAt: '2026-01-01T00:00:00.000Z',
+      }),
+      suggestImprovements: suggestSpy,
+    });
+
+    expect(await screen.findByLabelText(/Target Job Description \(required for suggestions\)/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Suggest improvements/i }));
+    expect(await screen.findByText(/Please paste a job description/i)).toBeInTheDocument();
+    expect(suggestSpy).not.toHaveBeenCalled();
+  });
+
+  it('C11: displays saved JD title and updates label when a saved JD exists', async () => {
+    await renderCvStudio({
+      getProfile: async () => ({
+        id: 'cv-1',
+        skills: [{ skillId: 'go', level: 'STRONG' }],
+        gaps: [],
+        updatedAt: '2026-01-01T00:00:00.000Z',
+        activeJd: { id: 'jd-saved', title: 'Staff Go Engineer' },
+      }),
+    });
+
+    expect(await screen.findByText(/Using saved JD:/i)).toBeInTheDocument();
+    expect(screen.getByText('Staff Go Engineer')).toBeInTheDocument();
+    expect(screen.getByLabelText(/optional — paste to replace saved JD/i)).toBeInTheDocument();
+  });
+
+  it('D3: deletes all stored CVs after confirm dialog and notes finished reports stay', async () => {
+    const deleteAllCvs = vi.fn().mockResolvedValue({ deletedCount: 2, failedIds: [] });
+    await renderCvStudio({
+      getProfile: async () => ({
+        id: 'cv-1',
+        skills: [{ skillId: 'go', level: 'STRONG' }],
+        gaps: [],
+        updatedAt: '2026-01-01T00:00:00.000Z',
+      }),
+      deleteAllCvs,
+    });
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete CV' }));
+    const dialog = screen.getByRole('dialog');
+    expect(dialog).toHaveTextContent(/finished interview reports will stay/i);
+
+    fireEvent.click(screen.getAllByRole('button', { name: 'Delete CV' })[1]!);
+    await waitFor(() => {
+      expect(deleteAllCvs).toHaveBeenCalledTimes(1);
+    });
+    expect(await screen.findByText('No CV uploaded')).toBeInTheDocument();
+  });
+
+  it('D3: reports partial delete failure honestly', async () => {
+    const deleteAllCvs = vi.fn().mockResolvedValue({
+      deletedCount: 1,
+      failedIds: ['cv-2'],
+      errorMessage: 'Server unreachable.',
+    });
+    await renderCvStudio({
+      getProfile: async () => ({
+        id: 'cv-1',
+        skills: [{ skillId: 'go', level: 'STRONG' }],
+        gaps: [],
+        updatedAt: '2026-01-01T00:00:00.000Z',
+      }),
+      deleteAllCvs,
+    });
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete CV' }));
+    fireEvent.click(screen.getAllByRole('button', { name: 'Delete CV' })[1]!);
+    expect(
+      await screen.findByText(/Deleted 1 CV\(s\), but failed to delete 1 CV\(s\)/i),
+    ).toBeInTheDocument();
+  });
+
+  it('keeps received suggestions visible and shows Retry when stream ends incomplete', async () => {
+    await renderCvStudio({
+      getProfile: async () => ({
+        id: 'cv-1',
+        skills: [{ skillId: 'go', level: 'STRONG' }],
+        gaps: [],
+        updatedAt: '2026-01-01T00:00:00.000Z',
+        activeJd: { id: 'jd-1', title: 'Go Engineer' },
+      }),
+      async *suggestImprovements() {
+        yield {
+          skillId: 'go',
+          kind: 'REWRITE',
+          section: 'Experience',
+          original: 'Partial original',
+          rewritten: 'Partial rewrite',
+          sources: [],
+          verdict: 'PASS',
+        };
+        throw new Error('The suggestion stream ended before completing.');
+      },
+    });
+
+    await screen.findByText(/Using saved JD:/i);
+    fireEvent.click(screen.getByRole('button', { name: /Suggest improvements/i }));
+    expect(await screen.findByText('Partial rewrite')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
+  });
+
+  it('cleanSourcePassage strips Hugo shortcodes and markdown while keeping code samples intact', () => {
+    const raw = [
+      '{{< note >}}',
+      'Use {{< glossary_tooltip text="Pod" term_id="pod" >}} for **workloads**.',
+      '{{< /note >}}',
+      '```yaml',
+      'containers:',
+      '  - name: app',
+      '    image: **keep**',
+      '```',
+    ].join('\n');
+    const cleaned = cleanSourcePassage(raw);
+    expect(cleaned).toContain('Use Pod for workloads.');
+    expect(cleaned).not.toContain('{{<');
+    expect(cleaned).not.toContain('**workloads**');
+    expect(cleaned).toContain('  - name: app');
+    expect(cleaned).toContain('    image: **keep**');
   });
 });

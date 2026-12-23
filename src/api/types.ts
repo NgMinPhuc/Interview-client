@@ -137,6 +137,13 @@ export interface CvProfile {
   skills: { skillId: string; level: 'STRONG' | 'PARTIAL' | 'GAP' }[];
   gaps: string[];
   updatedAt: string;
+  activeJd?: { id: string; title: string };
+}
+
+export interface DeleteAllCvsResult {
+  deletedCount: number;
+  failedIds: string[];
+  errorMessage?: string;
 }
 
 export type CvSuggestionKind = 'REWRITE' | 'ADD_FROM_EVIDENCE' | 'STUDY_RECOMMENDATION';

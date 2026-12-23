@@ -1,5 +1,6 @@
 import type { Report } from '../../api/types';
 import { AsciiSpinner, Badge, EmptyState, ErrorBox } from '../../ui';
+import { cleanSourcePassage } from './cvDisplay';
 
 interface ReportPanelProps {
   report: Report | null;
@@ -162,7 +163,9 @@ export function ReportPanel({
                               {src.headingPath}
                             </span>
                           </p>
-                          <p className="m-0 mt-1.5 font-sans text-fg/90">{src.snippet}</p>
+                          <p className="m-0 mt-1.5 whitespace-pre-wrap font-sans text-fg/90">
+                            {cleanSourcePassage(src.snippet)}
+                          </p>
                         </li>
                       ))}
                     </ul>

@@ -6,7 +6,7 @@ import type { CvProfile, CvSuggestion } from '../../api/types';
 import { useAuth } from '../../auth';
 import { AsciiSpinner, Badge, Button, EmptyState, ErrorBox, TextArea } from '../../ui';
 import { CandidateLayout } from './CandidateLayout';
-import { formatRedactedTokens, stripBasicMarkdown } from './cvDisplay';
+import { cleanSourcePassage, formatRedactedTokens, stripBasicMarkdown } from './cvDisplay';
 import { OnboardingGuide, type OnboardingStep } from './OnboardingGuide';
 
 const SAMPLE_JD = `Senior Backend Engineer (Go / PostgreSQL)
@@ -116,7 +116,7 @@ const SNIPPET_PREVIEW_CHARS = 240;
 
 function SourceSnippet({ snippet }: { snippet: string }) {
   const [expanded, setExpanded] = useState(false);
-  const cleaned = stripBasicMarkdown(snippet);
+  const cleaned = cleanSourcePassage(snippet);
   const isLong = cleaned.length > SNIPPET_PREVIEW_CHARS || cleaned.split('\n').length > 4;
 
   return (
@@ -304,6 +304,9 @@ export function CvStudioPage() {
   const [jdText, setJdText] = useState('');
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
+  const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
+  const [deletingCv, setDeletingCv] = useState(false);
+  const [deleteCvError, setDeleteCvError] = useState<string | null>(null);
 
   const [suggestions, setSuggestions] = useState<CvSuggestion[]>([]);
   const [hasRequestedSuggestions, setHasRequestedSuggestions] = useState(false);
@@ -358,20 +361,39 @@ export function CvStudioPage() {
   const handleUploadCv = async (e: FormEvent) => {
     e.preventDefault();
     uploadAbortRef.current?.abort();
+    suggestAbortRef.current?.abort();
     const controller = new AbortController();
     uploadAbortRef.current = controller;
 
     setUploading(true);
     setUploadError(null);
+    setDeleteCvError(null);
+    setStreaming(false);
     try {
       const payload = cvFile ? { file: cvFile } : { text: cvText };
       const updated = await api.cv.uploadCv(payload, { signal: controller.signal });
       if (!controller.signal.aborted) {
+        // Suggestions belong to the previous CV; a failed upload keeps them.
+        setSuggestions([]);
+        setHasRequestedSuggestions(false);
+        setSuggestError(null);
         queryClient.setQueryData(profileQueryKey, updated);
         setCvText('');
         setCvFile(null);
         if (fileInputRef.current) {
           fileInputRef.current.value = '';
+        }
+        try {
+          const refreshed = await api.cv.getProfile({
+            jdId: profile?.activeJd?.id,
+            jdTitle: profile?.activeJd?.title,
+            signal: controller.signal,
+          });
+          if (!controller.signal.aborted && refreshed) {
+            queryClient.setQueryData(profileQueryKey, refreshed);
+          }
+        } catch {
+          // Non-fatal: the newly uploaded CV profile is already shown.
         }
       }
     } catch (err) {
@@ -385,7 +407,50 @@ export function CvStudioPage() {
     }
   };
 
+  const handleDeleteAllCvs = async () => {
+    uploadAbortRef.current?.abort();
+    suggestAbortRef.current?.abort();
+    setStreaming(false);
+    setDeletingCv(true);
+    setDeleteCvError(null);
+    try {
+      const result = await api.cv.deleteAllCvs();
+      setSuggestions([]);
+      setHasRequestedSuggestions(false);
+      setSuggestError(null);
+      if (result.failedIds.length > 0) {
+        const prefix =
+          result.deletedCount > 0
+            ? `Deleted ${result.deletedCount} CV(s), but failed to delete ${result.failedIds.length} CV(s).`
+            : `Failed to delete ${result.failedIds.length} CV(s).`;
+        setDeleteCvError(result.errorMessage ? `${prefix} ${result.errorMessage}` : prefix);
+        setDeleteDialogOpen(false);
+        void refetchProfile();
+        return;
+      }
+      queryClient.setQueryData(profileQueryKey, null);
+      setCvText('');
+      setCvFile(null);
+      if (fileInputRef.current) {
+        fileInputRef.current.value = '';
+      }
+      setDeleteDialogOpen(false);
+    } catch (err) {
+      setDeleteCvError(describeError(err));
+      setDeleteDialogOpen(false);
+    } finally {
+      setDeletingCv(false);
+    }
+  };
+
   const handleSuggest = async () => {
+    const trimmedJd = jdText.trim();
+    const savedJd = profile?.activeJd;
+    if (!trimmedJd && !savedJd) {
+      setSuggestError('Please paste a job description (JD) before requesting suggestions.');
+      return;
+    }
+
     suggestAbortRef.current?.abort();
     const controller = new AbortController();
     suggestAbortRef.current = controller;
@@ -396,11 +461,13 @@ export function CvStudioPage() {
     setStreaming(true);
 
     try {
-      let jdId: string | undefined;
-      if (jdText.trim()) {
-        const created = await api.cv.createJd(jdText.trim(), { signal: controller.signal });
+      let jdId: string | undefined = savedJd?.id;
+      let jdTitle: string | undefined = savedJd?.title;
+      if (trimmedJd) {
+        const created = await api.cv.createJd(trimmedJd, { signal: controller.signal });
         if (controller.signal.aborted) return;
         jdId = created.jdId;
+        jdTitle = created.title;
       }
 
       for await (const item of api.cv.suggestImprovements({ jdId }, { signal: controller.signal })) {
@@ -414,7 +481,7 @@ export function CvStudioPage() {
 
       if (jdId && !controller.signal.aborted) {
         try {
-          const updatedProfile = await api.cv.getProfile({ jdId, signal: controller.signal });
+          const updatedProfile = await api.cv.getProfile({ jdId, jdTitle, signal: controller.signal });
           if (!controller.signal.aborted) {
             queryClient.setQueryData(profileQueryKey, updatedProfile);
           }
@@ -439,6 +506,7 @@ export function CvStudioPage() {
   const cvFormId = 'cv-studio-form';
   const hasCvInput = Boolean(cvFile || cvText.trim());
   const hasJdInput = Boolean(jdText.trim());
+  const savedJd = profile?.activeJd ?? null;
 
   return (
     <CandidateLayout>
@@ -461,9 +529,22 @@ export function CvStudioPage() {
               <div className="flex flex-wrap items-center gap-2">
                 <Badge tone="accent">{strongCount} strong</Badge>
                 <Badge tone={gapCount > 0 ? 'warn' : 'neutral'}>{gapCount} gaps</Badge>
+                <Button
+                  type="button"
+                  variant="danger"
+                  className="px-3 py-1 text-xs"
+                  onClick={() => {
+                    setDeleteCvError(null);
+                    setDeleteDialogOpen(true);
+                  }}
+                >
+                  Delete CV
+                </Button>
               </div>
             ) : null}
           </header>
+
+          {deleteCvError ? <ErrorBox message={deleteCvError} /> : null}
 
           <OnboardingGuide
             scope="cv"
@@ -571,8 +652,26 @@ export function CvStudioPage() {
                     </Button>
                   </div>
 
+                  {savedJd && !hasJdInput ? (
+                    <div
+                      role="status"
+                      className="flex flex-wrap items-center justify-between gap-2 border-2 border-accent/40 bg-accent/10 px-3 py-2 text-xs text-fg"
+                    >
+                      <span>
+                        Using saved JD: <strong className="font-semibold">{savedJd.title}</strong>
+                      </span>
+                      <span className="text-[11px] text-muted">
+                        Paste a new JD below to replace it.
+                      </span>
+                    </div>
+                  ) : null}
+
                   <TextArea
-                    label="Target Job Description (required for suggestions)"
+                    label={
+                      savedJd && !hasJdInput
+                        ? 'Target Job Description (optional — paste to replace saved JD)'
+                        : 'Target Job Description (required for suggestions)'
+                    }
                     value={jdText}
                     onChange={(e) => setJdText(e.target.value)}
                     rows={8}
@@ -683,7 +782,9 @@ export function CvStudioPage() {
                 </Button>
               </div>
 
-              {suggestError ? <ErrorBox message={suggestError} /> : null}
+              {suggestError ? (
+                <ErrorBox message={suggestError} onRetry={() => void handleSuggest()} />
+              ) : null}
 
               <div aria-live="polite" className="space-y-4">
                 {suggestions.length > 0 ? (
@@ -721,8 +822,13 @@ export function CvStudioPage() {
               <Badge tone={hasCvInput || profile ? 'accent' : 'neutral'}>
                 CV: {hasCvInput ? 'Sẵn sàng' : profile ? 'Đã lưu' : 'Chưa nhập'}
               </Badge>
-              <Badge tone={hasJdInput ? 'accent' : 'neutral'}>
-                JD: {hasJdInput ? 'Đã nhập' : 'Cần cho gợi ý'}
+              <Badge tone={hasJdInput || savedJd ? 'accent' : 'neutral'}>
+                JD:{' '}
+                {hasJdInput
+                  ? 'Ready'
+                  : savedJd
+                    ? `Using saved (${savedJd.title})`
+                    : 'Required for suggestions'}
               </Badge>
             </div>
             <Button
@@ -736,6 +842,49 @@ export function CvStudioPage() {
             </Button>
           </div>
         </div>
+        {deleteDialogOpen ? (
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center bg-bg/80 p-4 backdrop-blur-xs"
+            role="presentation"
+          >
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="delete-cv-dialog-title"
+              className="px-card w-full max-w-md space-y-4 border-danger/60 p-6"
+            >
+              <div className="space-y-1.5">
+                <h2
+                  id="delete-cv-dialog-title"
+                  className="m-0 font-sans text-base font-semibold text-danger"
+                >
+                  Delete all stored CVs?
+                </h2>
+                <p className="m-0 font-sans text-xs leading-relaxed text-fg/90">
+                  This permanently removes all of your uploaded CVs, extracted skills, and CV suggestions. Your finished interview reports will stay.
+                </p>
+              </div>
+              <div className="flex items-center justify-end gap-2 pt-2">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  disabled={deletingCv}
+                  onClick={() => setDeleteDialogOpen(false)}
+                >
+                  Cancel
+                </Button>
+                <Button
+                  type="button"
+                  variant="danger"
+                  loading={deletingCv}
+                  onClick={() => void handleDeleteAllCvs()}
+                >
+                  Delete CV
+                </Button>
+              </div>
+            </div>
+          </div>
+        ) : null}
       </main>
     </CandidateLayout>
   );

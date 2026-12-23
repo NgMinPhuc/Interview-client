@@ -1,6 +1,6 @@
 import { useState, type FormEvent, type ReactNode } from 'react';
-import { Link, Navigate, useNavigate, useSearchParams } from 'react-router';
-import { describeError } from '../../api/errors';
+import { Link, Navigate, useLocation, useNavigate, useSearchParams } from 'react-router';
+import { describeError, isApiError } from '../../api/errors';
 import { useAuth } from '../../auth';
 import { Button, ErrorBox, TextField } from '../../ui';
 import { useCandidateTheme } from '../chat/useCandidateTheme';
@@ -231,18 +231,26 @@ interface LoginErrors {
   password?: string;
 }
 
+interface LoginLocationState {
+  notice?: string;
+  email?: string;
+}
+
 export function LoginPage() {
   const { status, login } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
+  const locationState = (location.state as LoginLocationState | null) ?? null;
   const [searchParams] = useSearchParams();
   const rawNext = searchParams.get('next');
   const safeNext = getSafeNext(rawNext);
 
-  const [email, setEmail] = useState('');
+  const [email, setEmail] = useState(locationState?.email ?? '');
   const [password, setPassword] = useState('');
   const [fieldErrors, setFieldErrors] = useState<LoginErrors>({});
   const [apiError, setApiError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const notice = locationState?.notice ?? null;
 
   if (status === 'authenticated') {
     return <Navigate to={safeNext} replace />;
@@ -302,6 +310,14 @@ export function LoginPage() {
       subtitle="Enter your credentials to continue your practice sessions."
       rawNext={rawNext}
     >
+      {notice && !apiError ? (
+        <div
+          role="status"
+          className="border-2 border-accent/60 bg-accent/10 px-3.5 py-2.5 text-xs text-fg"
+        >
+          {notice}
+        </div>
+      ) : null}
       {apiError ? <ErrorBox message={apiError} /> : null}
 
       <form noValidate onSubmit={handleSubmit} className="space-y-4">
@@ -429,6 +445,16 @@ export function RegisterPage() {
       await register({ fullName: fullName.trim(), email: email.trim(), password });
       navigate(safeNext, { replace: true });
     } catch (err) {
+      if (isApiError(err) && err.reason === 'ACCOUNT_CREATED_LOGIN_FAILED') {
+        navigate(buildAuthLink('/login', rawNext), {
+          replace: true,
+          state: {
+            notice: 'Your account was created, but automatic sign-in failed. Please sign in below.',
+            email: email.trim(),
+          },
+        });
+        return;
+      }
       setApiError(describeError(err));
     } finally {
       setSubmitting(false);
