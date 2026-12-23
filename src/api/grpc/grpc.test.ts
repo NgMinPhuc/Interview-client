@@ -2,7 +2,7 @@ import { Code, ConnectError, createClient, createRouterTransport, type Transport
 import { createGrpcWebTransport } from '@connectrpc/connect-web';
 import { describe, expect, it } from 'vitest';
 import { GuardVerdict, NuggetLabel, PolicyAction } from '../../gen/common/common_pb';
-import { CvService } from '../../gen/cv/cv_service_pb';
+import { CvService, SuggestionStage } from '../../gen/cv/cv_service_pb';
 import { IdentityService } from '../../gen/identity/identity_pb';
 import { ApiError } from '../errors';
 import { createApi, GRPC_PORTS, readApiEnv, resolvePorts } from '../index';
@@ -37,6 +37,28 @@ describe('toApiError', () => {
     const err = toApiError(new ConnectError('rate limit exceeded', Code.ResourceExhausted));
     expect(err.code).toBe('UNAVAILABLE');
     expect(err.message).toBe('Too many requests. Please wait a minute and try again.');
+  });
+
+  it('maps ResourceExhausted daily cap to try-again-tomorrow message', () => {
+    const err = toApiError(new ConnectError('daily suggestion cap reached', Code.ResourceExhausted));
+    expect(err.code).toBe('UNAVAILABLE');
+    expect(err.message).toContain('tomorrow');
+  });
+
+  it('maps ABORTED and FAILED_PRECONDITION to clear messages', () => {
+    const abortedSuggest = toApiError(new ConnectError('suggestions already running', Code.Aborted));
+    expect(abortedSuggest.code).toBe('ABORTED');
+    expect(abortedSuggest.message).toContain('Suggestions are already being prepared');
+
+    const precond = toApiError(new ConnectError('', Code.FailedPrecondition));
+    expect(precond.code).toBe('FAILED_PRECONDITION');
+    expect(precond.message).toContain('required step is not ready');
+  });
+
+  it('extracts ACCOUNT_CREATED_LOGIN_FAILED reason from ConnectError', () => {
+    const err = toApiError(new ConnectError('ACCOUNT_CREATED_LOGIN_FAILED', Code.Internal));
+    expect(err.reason).toBe('ACCOUNT_CREATED_LOGIN_FAILED');
+    expect(err.message).toContain('login page');
   });
 
   it.each([
@@ -126,7 +148,7 @@ describe('createGrpcCv (C17)', () => {
     });
   });
 
-  it('suggestImprovements throws INVALID_ARGUMENT with Vietnamese message when no JD exists', async () => {
+  it('suggestImprovements throws INVALID_ARGUMENT with English message when no JD exists', async () => {
     let suggestCalls = 0;
     const transport = createRouterTransport(({ service }) => {
       service(CvService, {
@@ -153,9 +175,67 @@ describe('createGrpcCv (C17)', () => {
     await expect(consume()).rejects.toMatchObject({
       name: 'ApiError',
       code: 'INVALID_ARGUMENT',
-      message: 'Vui lòng dán mô tả công việc (JD) trước khi phân tích.',
+      message: 'Please paste a job description (JD) before requesting suggestions.',
     });
     expect(suggestCalls).toBe(0);
+  });
+
+  it('suggestImprovements throws INCOMPLETE_STREAM when stream ends without COMPLETED stage', async () => {
+    const transport = createRouterTransport(({ service }) => {
+      service(CvService, {
+        listCvs: () => ({
+          cvs: [{ cvId: 'cv-1', label: 'resume.pdf', extractedSkills: [] }],
+          page: { nextPageToken: '' },
+        }),
+        listJds: () => ({
+          jds: [{ jdId: 'jd-1', title: 'Go Engineer' }],
+          page: { nextPageToken: '' },
+        }),
+        suggestImprovements: async function* () {
+          yield { stage: SuggestionStage.UNSPECIFIED };
+        },
+      } as never);
+    });
+    const cv = createGrpcCv(transport);
+    const consume = async () => {
+      const items = [];
+      for await (const item of cv.suggestImprovements({ jdId: 'jd-1' })) {
+        items.push(item);
+      }
+      return items;
+    };
+    await expect(consume()).rejects.toMatchObject({
+      name: 'ApiError',
+      reason: 'INCOMPLETE_STREAM',
+    });
+  });
+
+  it('deleteAllCvs deletes user CVs, skips auto-profile, and reports partial failures', async () => {
+    const deleted: string[] = [];
+    const transport = createRouterTransport(({ service }) => {
+      service(CvService, {
+        listCvs: () => ({
+          cvs: [
+            { cvId: 'cv-auto', label: 'auto-profile', extractedSkills: [] },
+            { cvId: 'cv-1', label: 'first.pdf', extractedSkills: [] },
+            { cvId: 'cv-2', label: 'second.pdf', extractedSkills: [] },
+          ],
+          page: { nextPageToken: '' },
+        }),
+        deleteCv: (req: { cvId: string }) => {
+          if (req.cvId === 'cv-2') {
+            throw new ConnectError('db unavailable', Code.Unavailable);
+          }
+          deleted.push(req.cvId);
+          return {};
+        },
+      } as never);
+    });
+    const cv = createGrpcCv(transport);
+    const res = await cv.deleteAllCvs();
+    expect(deleted).toEqual(['cv-1']);
+    expect(res.deletedCount).toBe(1);
+    expect(res.failedIds).toEqual(['cv-2']);
   });
 });
 

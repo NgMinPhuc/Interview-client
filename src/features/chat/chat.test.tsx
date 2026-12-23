@@ -196,6 +196,7 @@ describe('ChatPage', () => {
     expect(within(skillMatrix).getByText('go.concurrency')).toBeInTheDocument();
 
     // Stream side-by-side diff rewrite suggestions
+    await user.type(screen.getByLabelText(/Target Job Description/i), 'Senior Go Engineer');
     const diffBoard = screen.getByRole('region', { name: 'Side-by-side diff review board' });
     await user.click(within(diffBoard).getByRole('button', { name: 'Suggest improvements' }));
 
@@ -289,6 +290,7 @@ describe('ChatPage', () => {
     await user.click(screen.getByRole('button', { name: 'Save CV' }));
     expect(await screen.findByText('go.concurrency')).toBeInTheDocument();
 
+    await user.type(screen.getByLabelText(/Target Job Description/i), 'Senior Go Engineer');
     const diffBoard = screen.getByRole('region', { name: 'Side-by-side diff review board' });
     await user.click(within(diffBoard).getByRole('button', { name: 'Suggest improvements' }));
     expect(await within(diffBoard).findByText('Experience > Payments API')).toBeInTheDocument();
@@ -322,6 +324,7 @@ describe('ChatPage', () => {
     await user.click(screen.getByRole('button', { name: 'Save CV' }));
     expect(await screen.findByText('go.concurrency')).toBeInTheDocument();
 
+    await user.type(screen.getByLabelText(/Target Job Description/i), 'Senior Go Engineer');
     const diffBoard = screen.getByRole('region', { name: 'Side-by-side diff review board' });
     await user.click(within(diffBoard).getByRole('button', { name: 'Suggest improvements' }));
     expect(await within(diffBoard).findByText('Experience > Payments API')).toBeInTheDocument();

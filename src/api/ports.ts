@@ -9,6 +9,7 @@ import type {
   CreateSessionInput,
   CvProfile,
   CvSuggestion,
+  DeleteAllCvsResult,
   DocumentInput,
   IngestDocumentsResult,
   KbCard,
@@ -65,8 +66,9 @@ export interface InterviewApi {
 
 export interface CvApi {
   uploadCv(input: { text: string } | { file: File }, opts?: CallOptions): Promise<CvProfile>;
-  createJd(text: string, opts?: CallOptions): Promise<{ jdId: string }>;
-  getProfile(opts?: CallOptions & { jdId?: string }): Promise<CvProfile | null>;
+  createJd(text: string, opts?: CallOptions): Promise<{ jdId: string; title?: string }>;
+  getProfile(opts?: CallOptions & { jdId?: string; jdTitle?: string }): Promise<CvProfile | null>;
+  deleteAllCvs(opts?: CallOptions): Promise<DeleteAllCvsResult>;
   suggestImprovements(
     input: { jdId?: string },
     opts?: CallOptions,

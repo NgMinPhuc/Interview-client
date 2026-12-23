@@ -47,6 +47,7 @@ export function createMockCv(db: MockDb): CvApi {
   }
 
   const profiles = new Map<string, CvProfile>();
+  const lastJds = new Map<string, { id: string; title: string }>();
 
   return {
     async uploadCv(input, opts) {
@@ -56,19 +57,44 @@ export function createMockCv(db: MockDb): CvApi {
       if (!text.trim()) throw new ApiError('INVALID_ARGUMENT', 'The CV is empty. Paste text or choose another file.');
       if (text.length > MAX_CV_CHARS) throw new ApiError('INVALID_ARGUMENT', 'The CV is too long (max 50,000 characters).');
       db.cvText.set(user.id, text);
-      const profile = profileFor(user.id, text);
+      const activeJd = lastJds.get(user.id);
+      const profile: CvProfile = {
+        ...profileFor(user.id, text),
+        ...(activeJd ? { activeJd } : {}),
+      };
       profiles.set(user.id, profile);
       return profile;
     },
     async createJd(text, opts) {
       await wait(runtime.latencyMs, opts?.signal);
-      currentUser(db);
+      const user = currentUser(db);
       if (!text.trim()) throw new ApiError('INVALID_ARGUMENT', 'The job description is empty.');
-      return { jdId: runtime.newId('jd') };
+      const jdId = runtime.newId('jd');
+      const title = text.split('\n')[0]?.trim().slice(0, 80) || 'Job Description';
+      lastJds.set(user.id, { id: jdId, title });
+      const existing = profiles.get(user.id);
+      if (existing) {
+        profiles.set(user.id, { ...existing, activeJd: { id: jdId, title } });
+      }
+      return { jdId, title };
     },
     async getProfile(opts) {
       await wait(runtime.latencyMs, opts?.signal);
-      return profiles.get(currentUser(db).id) ?? null;
+      const user = currentUser(db);
+      const profile = profiles.get(user.id) ?? null;
+      if (!profile) return null;
+      const activeJd = opts?.jdId
+        ? { id: opts.jdId, title: opts.jdTitle || lastJds.get(user.id)?.title || 'Job Description' }
+        : lastJds.get(user.id);
+      return activeJd ? { ...profile, activeJd } : profile;
+    },
+    async deleteAllCvs(opts) {
+      await wait(runtime.latencyMs, opts?.signal);
+      const user = currentUser(db);
+      const hadCv = profiles.has(user.id) || db.cvText.has(user.id);
+      profiles.delete(user.id);
+      db.cvText.delete(user.id);
+      return { deletedCount: hadCv ? 1 : 0, failedIds: [] };
     },
     async *suggestImprovements(_input, opts) {
       await wait(runtime.latencyMs, opts?.signal);

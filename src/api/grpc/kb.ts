@@ -208,9 +208,8 @@ export function createGrpcAdminKb(transport: Transport): AdminKbApi {
           client.listCards({ includeRejected: true, page: pageRequest(1, '') }, { signal }),
           identityClient
             .listUsers({ page: pageRequest(1, '') }, { signal })
-            .then((r) => r.page?.totalSize || r.users.length)
-            .catch(() => 0),
-          fetchTrackedJobs(signal).catch((): BuildJob[] => []),
+            .then((r) => r.page?.totalSize || r.users.length),
+          fetchTrackedJobs(signal),
         ]);
         const activeCards = activeRes.page?.totalSize ?? activeRes.cards.length;
         const totalCards = allRes.page?.totalSize ?? allRes.cards.length;

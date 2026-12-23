@@ -1,8 +1,8 @@
 import { Code, ConnectError, createClient, type Client, type Transport } from '@connectrpc/connect';
-import { CvFileFormat, CvService } from '../../gen/cv/cv_service_pb';
+import { CvFileFormat, CvService, SuggestionStage } from '../../gen/cv/cv_service_pb';
 import { ApiError } from '../errors';
 import type { CvApi } from '../ports';
-import type { CvProfile, CvSuggestion } from '../types';
+import type { CvProfile, CvSuggestion, DeleteAllCvsResult } from '../types';
 import { call, toApiError } from './errors';
 import { toCvSuggestion } from './interviewMappers';
 import { nextPageToken, pageRequest, timestampToIso } from './mappers';
@@ -10,7 +10,11 @@ import { nextPageToken, pageRequest, timestampToIso } from './mappers';
 export const AUTO_PROFILE_LABEL = 'auto-profile';
 export const TOPIC_JD_PREFIX = 'Topic: ';
 const LIST_PAGE_SIZE = 20;
-const MISSING_JD_MESSAGE = 'Vui lòng dán mô tả công việc (JD) trước khi phân tích.';
+const MISSING_JD_MESSAGE = 'Please paste a job description (JD) before requesting suggestions.';
+const INCOMPLETE_STREAM_MESSAGE =
+  'The suggestion stream ended before completing. Results above may be incomplete — try again.';
+const SUGGEST_ABORTED_MESSAGE =
+  'Suggestions are already being prepared. Please wait for the current run to finish.';
 
 function mapUploadCvError(err: unknown): ApiError {
   if (err instanceof ApiError) return err;
@@ -72,16 +76,32 @@ export function createGrpcCv(transport: Transport): CvApi {
     }
   }
 
-  async function resolveLatestJdId(signal?: AbortSignal): Promise<string> {
+  async function resolveLatestJd(signal?: AbortSignal): Promise<{ id: string; title: string } | null> {
     let cursor = '';
     for (;;) {
       const res = await client.listJds({ page: pageRequest(LIST_PAGE_SIZE, cursor) }, { signal });
       const match = res.jds.find((jd) => !jd.title.startsWith(TOPIC_JD_PREFIX));
       if (match) {
-        return match.jdId;
+        return { id: match.jdId, title: match.title };
       }
       const next = nextPageToken(res.page);
-      if (!next) return '';
+      if (!next) return null;
+      cursor = next;
+    }
+  }
+
+  async function listUserCvIds(signal?: AbortSignal): Promise<string[]> {
+    const ids: string[] = [];
+    let cursor = '';
+    for (;;) {
+      const res = await client.listCvs({ page: pageRequest(LIST_PAGE_SIZE, cursor) }, { signal });
+      for (const cv of res.cvs) {
+        if (cv.label !== AUTO_PROFILE_LABEL) {
+          ids.push(cv.cvId);
+        }
+      }
+      const next = nextPageToken(res.page);
+      if (!next) return ids;
       cursor = next;
     }
   }
@@ -116,7 +136,7 @@ export function createGrpcCv(transport: Transport): CvApi {
       call(async () => {
         const title = text.split('\n')[0]?.trim().slice(0, 80) || 'Job Description';
         const res = await client.createJd({ title, rawText: text }, { signal: opts?.signal });
-        return { jdId: res.jdId };
+        return { jdId: res.jdId, title };
       }),
 
     getProfile: (opts) =>
@@ -124,9 +144,23 @@ export function createGrpcCv(transport: Transport): CvApi {
         const signal = opts?.signal;
         const cv = await resolveLatestCv(signal);
         if (!cv) return null;
-        const jdId = opts?.jdId || (await resolveLatestJdId(signal));
-        if (!jdId) return cv;
-        const res = await client.getProfile({ cvId: cv.id, jdId }, { signal });
+        let activeJd: { id: string; title: string } | undefined;
+        if (opts?.jdId) {
+          if (opts.jdTitle) {
+            activeJd = { id: opts.jdId, title: opts.jdTitle };
+          } else {
+            const latest = await resolveLatestJd(signal);
+            activeJd = {
+              id: opts.jdId,
+              title: latest && latest.id === opts.jdId ? latest.title : 'Saved Job Description',
+            };
+          }
+        } else {
+          const latest = await resolveLatestJd(signal);
+          if (latest) activeJd = latest;
+        }
+        if (!activeJd) return cv;
+        const res = await client.getProfile({ cvId: cv.id, jdId: activeJd.id }, { signal });
         const profile = res.profile;
         if (!profile) return null;
         const gapSet = new Set(profile.gapSkillIds);
@@ -144,7 +178,32 @@ export function createGrpcCv(transport: Transport): CvApi {
           skills,
           gaps: [...profile.gapSkillIds],
           updatedAt: new Date().toISOString(),
+          activeJd,
         };
+      }),
+
+    deleteAllCvs: (opts) =>
+      call(async (): Promise<DeleteAllCvsResult> => {
+        const signal = opts?.signal;
+        const ids = await listUserCvIds(signal);
+        let deletedCount = 0;
+        const failedIds: string[] = [];
+        let errorMessage: string | undefined;
+        for (const cvId of ids) {
+          try {
+            await client.deleteCv({ cvId }, { signal });
+            deletedCount += 1;
+          } catch (err) {
+            if (err instanceof ConnectError && err.code === Code.NotFound) {
+              continue;
+            }
+            failedIds.push(cvId);
+            if (!errorMessage) {
+              errorMessage = toApiError(err).message;
+            }
+          }
+        }
+        return { deletedCount, failedIds, errorMessage };
       }),
 
     async *suggestImprovements(input, opts): AsyncIterable<CvSuggestion> {
@@ -152,16 +211,26 @@ export function createGrpcCv(transport: Transport): CvApi {
         const signal = opts?.signal;
         const cv = await resolveLatestCv(signal);
         const cvId = cv?.id ?? '';
-        const jdId = input.jdId || (await resolveLatestJdId(signal));
+        const jdId = input.jdId || (await resolveLatestJd(signal))?.id || '';
         if (!jdId) {
           throw new ApiError('INVALID_ARGUMENT', MISSING_JD_MESSAGE);
         }
+        let completed = false;
         for await (const msg of client.suggestImprovements({ cvId, jdId }, { signal })) {
           if (msg.suggestion) {
             yield toCvSuggestion(msg.suggestion);
           }
+          if (msg.stage === SuggestionStage.COMPLETED) {
+            completed = true;
+          }
+        }
+        if (!completed && !signal?.aborted) {
+          throw new ApiError('UNAVAILABLE', INCOMPLETE_STREAM_MESSAGE, 'INCOMPLETE_STREAM');
         }
       } catch (err) {
+        if (err instanceof ConnectError && err.code === Code.Aborted) {
+          throw new ApiError('ABORTED', SUGGEST_ABORTED_MESSAGE);
+        }
         throw toApiError(err);
       }
     },

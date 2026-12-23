@@ -194,4 +194,18 @@ describe('createGrpcAdminKb', () => {
     });
     expect(stats.sessions).toBeUndefined();
   });
+
+  it('getStats surfaces errors from listUsers instead of swallowing them into 0', async () => {
+    const unary = vi.fn(async (method: { localName: string }) => {
+      if (method.localName === 'listCards') {
+        return { message: { cards: [], page: { totalSize: 10 } } };
+      }
+      if (method.localName === 'listUsers') {
+        throw new ConnectError('identity down', Code.Unavailable);
+      }
+      throw new Error(`Unexpected RPC: ${method.localName}`);
+    });
+    const kb = createGrpcAdminKb({ unary, stream: vi.fn() } as unknown as Transport);
+    await expect(kb.getStats()).rejects.toMatchObject({ code: 'UNAVAILABLE' });
+  });
 });
