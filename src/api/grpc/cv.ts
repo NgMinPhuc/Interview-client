@@ -4,7 +4,7 @@ import { ApiError } from '../errors';
 import type { CvApi } from '../ports';
 import type { CvProfile, CvSuggestion } from '../types';
 import { call, toApiError } from './errors';
-import { toCvSuggestion } from './interviewMappers';
+import { extractJdTitle, toCvSuggestion } from './interviewMappers';
 import { nextPageToken, pageRequest, timestampToIso } from './mappers';
 
 export const AUTO_PROFILE_LABEL = 'auto-profile';
@@ -114,7 +114,7 @@ export function createGrpcCv(transport: Transport): CvApi {
 
     createJd: (text, opts) =>
       call(async () => {
-        const title = text.split('\n')[0]?.trim().slice(0, 80) || 'Job Description';
+        const title = extractJdTitle(text) || 'Job Description';
         const res = await client.createJd({ title, rawText: text }, { signal: opts?.signal });
         return { jdId: res.jdId };
       }),

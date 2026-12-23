@@ -128,6 +128,71 @@ export function fallbackSessionTitle(startedAt: string): string {
   return datePart ? `Phiên phỏng vấn ${datePart}` : 'Phiên phỏng vấn';
 }
 
+const JD_TITLE_LABEL_RE =
+  /^(?:position|job\s+title|role|title|vị\s+trí(?:\s+tuyển\s+dụng)?|chức\s+danh)\s*[:：\-–—]\s*(.+)$/i;
+
+const JD_SECTION_HEADING_RE =
+  /^(?:who\s+we\s+are|about\s+(?:us|the\s+(?:company|role|team|opportunity)|our\s+(?:company|team)|\S+(?:\s+\S+)?)|an\s+overview\b|company\s+overview|our\s+(?:mission|team|company|values|culture)|overview|summary|introduction|job\s+description|what\s+(?:is\s+the\s+role|you(?:'ll|\s+will)\b|we(?:'re|\s+are)\s+looking\s+for|we\s+offer)|why\s+you(?:'ll|\s+will)\b|(?:key\s+|core\s+)?responsibilities|roles?\s*(?:&|and)\s*responsibilit(?:y|ies)|(?:minimum\s+|basic\s+|key\s+|core\s+|required\s+)?(?:requirements?|qualifications?|skills?)|nice\s+to\s+haves?|preferred(?:\s+(?:qualifications?|skills?))?|benefits(?:\s+and\s+perks)?|perks|the\s+(?:role|team|opportunity|community\s+you\s+will\s+join|difference\s+you\b|impact\s+you\b)|why\s+join\s+us|you\s+(?:should|may|might)\b|hiring\s+and\b|available\s+locations?\b|mô\s+tả\s+công\s+việc|giới\s+thiệu\b|yêu\s+cầu\b|trình\s+độ\b|quyền\s+lợi\b|phúc\s+lợi\b|nhiệm\s+vụ\b|trách\s+nhiệm\b|ứng\s+tuyển\b|thông\s+tin\s+chung|tổng\s+quan)\b/i;
+
+const JD_METADATA_LINE_RE =
+  /^(?:https?:\/\/|location|available\s+location|salary|compensation|department|company|workplace|employment\s+type|địa\s+điểm|mức\s+lương|công\s+ty|hình\s+thức|kinh\s+nghiệm)\s*[:：]/i;
+
+const JD_SENTENCE_START_RE =
+  /^(?:we\s+(?:are|'re|build|enable|help)|as\s+(?:a|an|the)\s+|you\s+will\s+|at\s+[A-Z]|our\s+\w+\s+(?:is|are)\s+|in\s+this\s+role\b|join\s+us\b|ready\s+to\b|chúng\s+tôi\b|bạn\s+sẽ\b)/i;
+
+function cleanJdLine(raw: string): string {
+  return raw
+    .trim()
+    .replace(/[\u2018\u2019]/g, "'")
+    .replace(/^#+\s*/, '')
+    .replace(/^[*_•▪◦–—-]+\s*/, '')
+    .replace(/[*_]+$/, '')
+    .trim();
+}
+
+function looksLikeJobTitle(line: string): boolean {
+  if (line.length < 3 || line.length > 80) return false;
+  const words = line.split(/\s+/);
+  if (words.length > 8) return false;
+  if (/[.!?;:…]$/.test(line) || /\.\s+/.test(line)) return false;
+  if (/@/.test(line) || JD_METADATA_LINE_RE.test(line)) return false;
+  if (JD_SECTION_HEADING_RE.test(line)) return false;
+  if (JD_SENTENCE_START_RE.test(line)) return false;
+  if (/^[\d\s/.-]+$/.test(line)) return false;
+  return true;
+}
+
+/**
+ * Extract a concise job title from raw JD text (English or Vietnamese).
+ * Prefers explicitly labelled lines ("Position:", "Job title:", "Vị trí:"),
+ * otherwise picks the first short, non-sentence, non-heading line near the top.
+ * Returns empty string when no suitable title line is found.
+ */
+export function extractJdTitle(rawText: string | undefined): string {
+  if (!rawText) return '';
+  const lines = rawText
+    .split('\n')
+    .map(cleanJdLine)
+    .filter(Boolean);
+
+  for (const line of lines.slice(0, 30)) {
+    const m = JD_TITLE_LABEL_RE.exec(line);
+    if (!m) continue;
+    const value = cleanJdLine(m[1] ?? '');
+    if (value.length >= 2 && value.length <= 80 && !/\.\s+/.test(value)) {
+      return value;
+    }
+  }
+
+  for (const line of lines.slice(0, 5)) {
+    if (looksLikeJobTitle(line)) {
+      return line;
+    }
+  }
+
+  return '';
+}
+
 /** Title, max turns and state version do not exist in the contract. */
 export function toSession(s: SessionSummary): Session {
   const startedAt = timestampToIso(s.startedAt);
