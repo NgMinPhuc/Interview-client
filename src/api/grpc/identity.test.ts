@@ -1,6 +1,6 @@
 import { create } from '@bufbuild/protobuf';
 import { timestampFromDate } from '@bufbuild/protobuf/wkt';
-import { Code, ConnectError, createRouterTransport } from '@connectrpc/connect';
+import { Code, ConnectError, createRouterTransport, type HandlerContext } from '@connectrpc/connect';
 import { describe, expect, it } from 'vitest';
 import { PageResponseSchema, Role } from '../../gen/common/common_pb';
 import {
@@ -11,8 +11,10 @@ import {
   type ListUsersRequest,
   type SetRoleRequest,
 } from '../../gen/identity/identity_pb';
+import { createTokenStore } from '../tokenStore';
 import { createGrpcAdminUsers } from './admin';
 import { createGrpcAuth } from './auth';
+import { authInterceptor } from './transport';
 
 const NOW = 1_000_000;
 const EXPIRES = new Date(NOW + 900_000);
@@ -70,11 +72,26 @@ describe('grpc auth adapter', () => {
     expect((await auth.refresh('old')).refreshToken).toBe('ref');
   });
 
-  it('logout sends the refresh token', async () => {
-    let sent = '';
-    const auth = createGrpcAuth(fake({ logout: (r: { refreshToken: string }) => ((sent = r.refreshToken), {}) }));
-    await auth.logout({ accessToken: 'a', refreshToken: 'ref' });
-    expect(sent).toBe('ref');
+  it('logout sends the refresh token and bearer access token even when token store is empty (D4)', async () => {
+    let sentRefresh = '';
+    let sentAuth = '';
+    const emptyStore = createTokenStore(null);
+    const transport = createRouterTransport(
+      ({ service }) => {
+        service(IdentityService, {
+          logout: (r: { refreshToken: string }, ctx: HandlerContext) => {
+            sentRefresh = r.refreshToken;
+            sentAuth = ctx.requestHeader.get('Authorization') ?? '';
+            return {};
+          },
+        } as never);
+      },
+      { transport: { interceptors: [authInterceptor(emptyStore)] } },
+    );
+    const auth = createGrpcAuth(transport);
+    await auth.logout({ accessToken: 'closing-access-token', refreshToken: 'ref' });
+    expect(sentRefresh).toBe('ref');
+    expect(sentAuth).toBe('Bearer closing-access-token');
   });
 
   it('getMe returns the current user', async () => {

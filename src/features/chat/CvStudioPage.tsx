@@ -528,11 +528,11 @@ export function CvStudioPage() {
                   </div>
 
                   <TextArea
-                    label="Target Job Description (optional)"
+                    label="Target Job Description (required for suggestions)"
                     value={jdText}
                     onChange={(e) => setJdText(e.target.value)}
                     rows={8}
-                    placeholder="Paste a target job description to tailor rewrite suggestions..."
+                    placeholder="Paste a target job description to analyze gaps and generate rewrite suggestions..."
                   />
                 </div>
 
@@ -671,7 +671,7 @@ export function CvStudioPage() {
                 CV: {hasCvInput ? 'Sẵn sàng' : 'Chưa nhập'}
               </Badge>
               <Badge tone={hasJdInput ? 'accent' : 'neutral'}>
-                JD: {hasJdInput ? 'Đã nhập' : 'Tuỳ chọn'}
+                JD: {hasJdInput ? 'Đã nhập' : 'Cần cho gợi ý'}
               </Badge>
             </div>
             <Button

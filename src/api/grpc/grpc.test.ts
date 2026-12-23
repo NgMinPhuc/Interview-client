@@ -1,11 +1,13 @@
-import { Code, ConnectError, createClient, type Transport } from '@connectrpc/connect';
+import { Code, ConnectError, createClient, createRouterTransport, type Transport } from '@connectrpc/connect';
 import { createGrpcWebTransport } from '@connectrpc/connect-web';
 import { describe, expect, it } from 'vitest';
 import { GuardVerdict, NuggetLabel } from '../../gen/common/common_pb';
+import { CvService } from '../../gen/cv/cv_service_pb';
 import { IdentityService } from '../../gen/identity/identity_pb';
 import { ApiError } from '../errors';
 import { createApi, GRPC_PORTS, readApiEnv, resolvePorts } from '../index';
 import { createTokenStore } from '../tokenStore';
+import { createGrpcCv } from './cv';
 import { toApiError } from './errors';
 import { createGrpcInterview } from './interview';
 import { authInterceptor, wrapGrpcWebFetch } from './transport';
@@ -36,6 +38,24 @@ describe('toApiError', () => {
     expect(err.code).toBe('UNAVAILABLE');
     expect(err.message).toBe('Too many requests. Please wait a minute and try again.');
   });
+
+  it.each([
+    ['TypeError Failed to fetch', new TypeError('Failed to fetch')],
+    ['TypeError Load failed', new TypeError('Load failed')],
+    ['TypeError NetworkError', new TypeError('NetworkError when attempting to fetch resource.')],
+    ['ConnectError Internal wrapping Failed to fetch', new ConnectError('Failed to fetch', Code.Internal)],
+    ['ConnectError Unknown wrapping Load failed', new ConnectError('Load failed', Code.Unknown)],
+  ])('C21: maps network failure (%s) to UNAVAILABLE', (_label, input) => {
+    const err = toApiError(input);
+    expect(err.code).toBe('UNAVAILABLE');
+    expect(err.message).toBe('Server unreachable. Check your connection and retry.');
+  });
+
+  it('C21: real server INTERNAL keeps server error message', () => {
+    const err = toApiError(new ConnectError('database connection failed', Code.Internal));
+    expect(err.code).toBe('INTERNAL');
+    expect(err.message).toBe('Server error. Try again in a moment.');
+  });
 });
 
 describe('authInterceptor', () => {
@@ -45,6 +65,97 @@ describe('authInterceptor', () => {
     const next = (async (req: { header: Headers }) => req) as never;
     await authInterceptor(tokens)(next)({ header } as never);
     expect(header.get('Authorization')).toBe('Bearer abc');
+  });
+
+  it('D4: does not overwrite an existing Authorization header', async () => {
+    const tokens = createTokenStore({ accessToken: 'store-token', refreshToken: 'r', expiresAt: 1 });
+    const header = new Headers({ Authorization: 'Bearer explicit-token' });
+    const next = (async (req: { header: Headers }) => req) as never;
+    await authInterceptor(tokens)(next)({ header } as never);
+    expect(header.get('Authorization')).toBe('Bearer explicit-token');
+  });
+});
+
+describe('createGrpcCv (C17)', () => {
+  it('never returns the CV of a previous user after the account changes', async () => {
+    let cvs = [{ cvId: 'cv-a', label: 'a.pdf', extractedSkills: [{ skillId: 'go.concurrency' }] }];
+    const transport = createRouterTransport(({ service }) => {
+      service(CvService, {
+        listCvs: () => ({ cvs, page: { nextPageToken: '' } }),
+        listJds: () => ({ jds: [], page: { nextPageToken: '' } }),
+      } as never);
+    });
+    const cv = createGrpcCv(transport);
+    expect((await cv.getProfile())?.id).toBe('cv-a');
+    cvs = [];
+    expect(await cv.getProfile()).toBeNull();
+  });
+
+  it('getProfile returns profile from ListCvs without calling getProfile RPC when no JD exists', async () => {
+    let getProfileCalls = 0;
+    const transport = createRouterTransport(({ service }) => {
+      service(CvService, {
+        listCvs: () => ({
+          cvs: [
+            {
+              cvId: 'cv-1',
+              label: 'resume.pdf',
+              extractedSkills: [{ skillId: 'go.concurrency' }, { skillId: 'postgres.indexing' }],
+            },
+          ],
+          page: { nextPageToken: '' },
+        }),
+        listJds: () => ({ jds: [], page: { nextPageToken: '' } }),
+        getProfile: () => {
+          getProfileCalls += 1;
+          throw new ConnectError('cv_id and jd_id are required', Code.InvalidArgument);
+        },
+      } as never);
+    });
+
+    const cv = createGrpcCv(transport);
+    const profile = await cv.getProfile();
+    expect(getProfileCalls).toBe(0);
+    expect(profile).toMatchObject({
+      id: 'cv-1',
+      skills: [
+        { skillId: 'go.concurrency', level: 'STRONG' },
+        { skillId: 'postgres.indexing', level: 'STRONG' },
+      ],
+      gaps: [],
+    });
+  });
+
+  it('suggestImprovements throws INVALID_ARGUMENT with Vietnamese message when no JD exists', async () => {
+    let suggestCalls = 0;
+    const transport = createRouterTransport(({ service }) => {
+      service(CvService, {
+        listCvs: () => ({
+          cvs: [{ cvId: 'cv-1', label: 'resume.pdf', extractedSkills: [] }],
+          page: { nextPageToken: '' },
+        }),
+        listJds: () => ({ jds: [], page: { nextPageToken: '' } }),
+        suggestImprovements: async function* () {
+          suggestCalls += 1;
+          yield {};
+        },
+      } as never);
+    });
+
+    const cv = createGrpcCv(transport);
+    const consume = async () => {
+      const items = [];
+      for await (const item of cv.suggestImprovements({})) {
+        items.push(item);
+      }
+      return items;
+    };
+    await expect(consume()).rejects.toMatchObject({
+      name: 'ApiError',
+      code: 'INVALID_ARGUMENT',
+      message: 'Vui lòng dán mô tả công việc (JD) trước khi phân tích.',
+    });
+    expect(suggestCalls).toBe(0);
   });
 });
 
