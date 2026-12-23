@@ -178,7 +178,7 @@ describe('RegisterPage', () => {
     await user.click(screen.getByRole('button', { name: 'Create account' }));
 
     expect(await screen.findByRole('heading', { name: 'Sign in to MockTerm' })).toBeInTheDocument();
-    expect(screen.getByRole('status')).toHaveTextContent(/account already exists/i);
+    expect(screen.getByRole('status')).toHaveTextContent(/account was created.*sign in below/i);
     expect(screen.getByLabelText(/Email/)).toHaveValue('ada@example.com');
   });
 });
