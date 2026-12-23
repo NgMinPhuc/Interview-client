@@ -116,10 +116,8 @@ export function createGrpcInterview(transport: Transport): InterviewApi {
     if (input.mode === 'PERSONALIZED') {
       throw new ApiError('INVALID_ARGUMENT', 'Chế độ PERSONALIZED cần có CV.');
     }
-    const fallbackText =
-      input.mode === 'TOPIC' && input.topic?.trim() ? input.topic.trim() : 'No CV provided';
     const up = await cvClient.uploadCv(
-      { format: CvFileFormat.TEXT, rawText: fallbackText, label: AUTO_PROFILE_LABEL },
+      { format: CvFileFormat.TEXT, rawText: 'No CV provided', label: AUTO_PROFILE_LABEL },
       { signal },
     );
     return up.cvId;
@@ -145,9 +143,10 @@ export function createGrpcInterview(transport: Transport): InterviewApi {
       call(async () => {
         const signal = opts?.signal;
         const [cvId, jdId] = await Promise.all([ensureCvId(input, signal), ensureJdId(input, signal)]);
+        const maxTurns = input.maxTurns && input.maxTurns > 0 ? input.maxTurns : 0;
         let res;
         try {
-          res = await client.startSession({ cvId, jdId }, { signal });
+          res = await client.startSession({ cvId, jdId, turnLimit: maxTurns }, { signal });
         } catch (err) {
           const connectErr = ConnectError.from(err);
           if (connectErr.code === Code.FailedPrecondition) {
@@ -168,7 +167,6 @@ export function createGrpcInterview(transport: Transport): InterviewApi {
           input.mode === 'TOPIC'
             ? input.topic?.trim() || fallbackSessionTitle(now)
             : firstLineOf(input.jobDescription) || fallbackSessionTitle(now);
-        const maxTurns = input.maxTurns && input.maxTurns > 0 ? input.maxTurns : 0;
         writeSessionMeta(res.sessionId, { mode: input.mode, title });
         if (maxTurns > 0) writeSessionMaxTurns(res.sessionId, maxTurns);
         return {

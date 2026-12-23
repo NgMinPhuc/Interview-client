@@ -706,6 +706,101 @@ describe('createGrpcInterview guard-blocked turns (J6b)', () => {
     expect(feedback).toContain('[NOT IN SOURCES] Mentions custom extension');
     expect(feedback).not.toContain('OUT_OF_EVIDENCE');
   });
+
+  it('sends turnLimit in startSession for TOPIC, JD, and PERSONALIZED modes', async () => {
+    const startRequests: Array<{ cvId?: string; jdId?: string; turnLimit?: number }> = [];
+    const transport: Transport = {
+      unary: async (method, _signal, _timeout, _header, message) => {
+        if (method.localName === 'listCvs') {
+          return { message: { cvs: [{ cvId: 'cv-1', label: 'my-cv' }], page: { nextPageToken: '' } } } as never;
+        }
+        if (method.localName === 'createJd') {
+          return { message: { jdId: 'jd-1' } } as never;
+        }
+        if (method.localName === 'startSession') {
+          startRequests.push(message as { cvId?: string; jdId?: string; turnLimit?: number });
+          return {
+            message: {
+              sessionId: `ses-${startRequests.length}`,
+              firstQuestion: {
+                questionId: 'q-1',
+                cardId: 'card-1',
+                skillId: 'go.concurrency',
+                difficulty: 2,
+                promptText: 'Explain channels.',
+              },
+            },
+          } as never;
+        }
+        throw new Error(`Unexpected RPC: ${method.localName}`);
+      },
+      stream: async () => {
+        throw new Error('Unexpected stream RPC');
+      },
+    };
+
+    const interview = createGrpcInterview(transport);
+    await interview.createSession({ mode: 'TOPIC', topic: 'Go', maxTurns: 3 });
+    await interview.createSession({ mode: 'JD', jobDescription: 'Backend Go', maxTurns: 5 });
+    await interview.createSession({ mode: 'PERSONALIZED', jobDescription: 'Backend Go', cvId: 'cv-1', maxTurns: 7 });
+
+    expect(startRequests.map((r) => r.turnLimit)).toEqual([3, 5, 7]);
+  });
+
+  it('uploads neutral placeholder CV for TOPIC without a real CV and reuses real CV when present', async () => {
+    const uploadedCvs: Array<{ rawText?: string; label?: string }> = [];
+    const startRequests: Array<{ cvId?: string }> = [];
+    let cvsOnServer: Array<{ cvId: string; label: string }> = [
+      { cvId: 'cv-placeholder-old', label: 'auto-profile' },
+    ];
+    const transport: Transport = {
+      unary: async (method, _signal, _timeout, _header, message) => {
+        if (method.localName === 'listCvs') {
+          return { message: { cvs: cvsOnServer, page: { nextPageToken: '' } } } as never;
+        }
+        if (method.localName === 'uploadCv') {
+          uploadedCvs.push(message as { rawText?: string; label?: string });
+          return { message: { cvId: 'cv-new-placeholder' } } as never;
+        }
+        if (method.localName === 'createJd') {
+          return { message: { jdId: 'jd-1' } } as never;
+        }
+        if (method.localName === 'startSession') {
+          startRequests.push(message as { cvId?: string });
+          return {
+            message: {
+              sessionId: `ses-${startRequests.length}`,
+              firstQuestion: {
+                questionId: 'q-1',
+                cardId: 'card-1',
+                skillId: 'go.concurrency',
+                difficulty: 2,
+                promptText: 'Explain channels.',
+              },
+            },
+          } as never;
+        }
+        throw new Error(`Unexpected RPC: ${method.localName}`);
+      },
+      stream: async () => {
+        throw new Error('Unexpected stream RPC');
+      },
+    };
+
+    const interview = createGrpcInterview(transport);
+    await interview.createSession({ mode: 'TOPIC', topic: 'Go concurrency', maxTurns: 3 });
+    expect(uploadedCvs).toMatchObject([{ rawText: 'No CV provided', label: 'auto-profile' }]);
+    expect(startRequests[0]?.cvId).toBe('cv-new-placeholder');
+
+    // When a real CV exists alongside a placeholder, the real CV is used and no upload occurs.
+    cvsOnServer = [
+      { cvId: 'cv-placeholder-old', label: 'auto-profile' },
+      { cvId: 'cv-real-1', label: 'candidate-resume.pdf' },
+    ];
+    await interview.createSession({ mode: 'TOPIC', topic: 'Go concurrency', maxTurns: 3 });
+    expect(uploadedCvs).toHaveLength(1);
+    expect(startRequests[1]?.cvId).toBe('cv-real-1');
+  });
 });
 
 describe('createGrpcCv uploadCv error mapping (B1b)', () => {
