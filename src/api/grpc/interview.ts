@@ -37,7 +37,7 @@ const NUGGET_TAG: Partial<Record<NuggetLabel, string>> = {
   [NuggetLabel.PARTIAL]: 'PARTIAL',
   [NuggetLabel.MISSING]: 'MISSING',
   [NuggetLabel.CONTRADICTED]: 'CONTRADICTED',
-  [NuggetLabel.OUT_OF_EVIDENCE]: 'OUT_OF_EVIDENCE',
+  [NuggetLabel.OUT_OF_EVIDENCE]: 'NOT IN SOURCES',
 };
 
 const GUARD_NOTICE: Partial<Record<GuardVerdict, string>> = {

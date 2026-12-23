@@ -660,6 +660,52 @@ describe('createGrpcInterview guard-blocked turns (J6b)', () => {
     const ended = await interview.endSession('ses-resumed');
     expect(ended.turnsAsked).toBe(3);
   });
+
+  it('formats OUT_OF_EVIDENCE nugget label as a plain phrase without raw enum underscores', async () => {
+    const transport: Transport = {
+      unary: async (method) => {
+        if (method.localName === 'submitAnswer') {
+          return {
+            message: {
+              guardVerdict: GuardVerdict.PASS,
+              grading: {
+                guardVerdict: GuardVerdict.PASS,
+                updatedScore: { mean: 0.75 },
+                nuggets: [
+                  { nuggetText: 'Mentions indexing', label: NuggetLabel.COVERED, quote: '' },
+                  { nuggetText: 'Explains MVCC', label: NuggetLabel.PARTIAL, quote: '' },
+                  { nuggetText: 'Notes vacuuming', label: NuggetLabel.MISSING, quote: '' },
+                  { nuggetText: 'Claims no locks exist', label: NuggetLabel.CONTRADICTED, quote: '' },
+                  { nuggetText: 'Mentions custom extension', label: NuggetLabel.OUT_OF_EVIDENCE, quote: '' },
+                ],
+                retrievedSources: [],
+              },
+              isCompleted: true,
+            },
+          } as never;
+        }
+        throw new Error(`Unexpected RPC: ${method.localName}`);
+      },
+      stream: async () => {
+        throw new Error('Unexpected stream RPC');
+      },
+    };
+
+    const interview = createGrpcInterview(transport);
+    const { turnNo } = await interview.submitAnswer({ sessionId: 'ses-nugget', answer: 'answer', stateVersion: 1 });
+    const deltas: string[] = [];
+    for await (const ev of interview.streamTurn({ sessionId: 'ses-nugget', turnNo })) {
+      if (ev.type === 'feedback_delta') deltas.push(ev.text);
+    }
+    const feedback = deltas.join('');
+
+    expect(feedback).toContain('[COVERED] Mentions indexing');
+    expect(feedback).toContain('[PARTIAL] Explains MVCC');
+    expect(feedback).toContain('[MISSING] Notes vacuuming');
+    expect(feedback).toContain('[CONTRADICTED] Claims no locks exist');
+    expect(feedback).toContain('[NOT IN SOURCES] Mentions custom extension');
+    expect(feedback).not.toContain('OUT_OF_EVIDENCE');
+  });
 });
 
 describe('createGrpcCv uploadCv error mapping (B1b)', () => {
