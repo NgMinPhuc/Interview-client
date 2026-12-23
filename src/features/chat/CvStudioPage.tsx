@@ -667,8 +667,8 @@ export function CvStudioPage() {
           <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-2 text-xs">
               <span className="font-medium text-muted">Trạng thái:</span>
-              <Badge tone={hasCvInput ? 'accent' : 'neutral'}>
-                CV: {hasCvInput ? 'Sẵn sàng' : 'Chưa nhập'}
+              <Badge tone={hasCvInput || profile ? 'accent' : 'neutral'}>
+                CV: {hasCvInput ? 'Sẵn sàng' : profile ? 'Đã lưu' : 'Chưa nhập'}
               </Badge>
               <Badge tone={hasJdInput ? 'accent' : 'neutral'}>
                 JD: {hasJdInput ? 'Đã nhập' : 'Cần cho gợi ý'}
