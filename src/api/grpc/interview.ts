@@ -14,6 +14,7 @@ import { call } from './errors';
 import {
   ADMIN_STATUS_TO_PROTO,
   REPORT_VIEW_TO_PROTO,
+  extractJdTitle,
   fallbackSessionTitle,
   readSessionMaxTurns,
   readSessionMeta,
@@ -80,16 +81,6 @@ export function createGrpcInterview(transport: Transport): InterviewApi {
   const sendCounters = new Map<string, number>();
   const countedTurns = new Map<string, number>();
 
-  function firstLineOf(text: string | undefined): string {
-    return (
-      text
-        ?.split('\n')
-        .map((line) => line.trim())
-        .find(Boolean)
-        ?.slice(0, 80) ?? ''
-    );
-  }
-
   async function findLatestRealCvId(signal?: AbortSignal): Promise<string> {
     let cursor = '';
     for (;;) {
@@ -133,7 +124,7 @@ export function createGrpcInterview(transport: Transport): InterviewApi {
       return jd.jdId;
     }
     const rawText = input.jobDescription?.trim() || '';
-    const title = firstLineOf(rawText) || 'Job Description';
+    const title = extractJdTitle(rawText) || 'Job Description';
     const jd = await cvClient.createJd({ title, rawText }, { signal });
     return jd.jdId;
   }
@@ -166,7 +157,7 @@ export function createGrpcInterview(transport: Transport): InterviewApi {
         const title =
           input.mode === 'TOPIC'
             ? input.topic?.trim() || fallbackSessionTitle(now)
-            : firstLineOf(input.jobDescription) || fallbackSessionTitle(now);
+            : extractJdTitle(input.jobDescription) || fallbackSessionTitle(now);
         writeSessionMeta(res.sessionId, { mode: input.mode, title });
         if (maxTurns > 0) writeSessionMaxTurns(res.sessionId, maxTurns);
         return {
