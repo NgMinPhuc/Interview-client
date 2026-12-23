@@ -1,5 +1,5 @@
 import { Code, ConnectError, createClient, type Client, type Transport } from '@connectrpc/connect';
-import { GuardVerdict, NuggetLabel, type NuggetEvidence } from '../../gen/common/common_pb';
+import { GuardVerdict, NuggetLabel, PolicyAction, type NuggetEvidence } from '../../gen/common/common_pb';
 import { CvFileFormat, CvService } from '../../gen/cv/cv_service_pb';
 import {
   InterviewService,
@@ -150,10 +150,10 @@ export function createGrpcInterview(transport: Transport): InterviewApi {
         } catch (err) {
           const connectErr = ConnectError.from(err);
           if (connectErr.code === Code.FailedPrecondition) {
-            const detail = connectErr.rawMessage.trim();
-            const message = detail
-              ? `Chủ đề này chưa có câu hỏi trong ngân hàng: ${detail}. Hãy chọn chủ đề khác.`
-              : 'Chủ đề này chưa có câu hỏi trong ngân hàng. Hãy chọn chủ đề khác.';
+            const message =
+              input.mode === 'JD' || input.mode === 'PERSONALIZED'
+                ? 'Không tìm thấy kỹ năng nào trong mô tả công việc khớp với ngân hàng câu hỏi. Hãy dán mô tả công việc nêu rõ các công nghệ cụ thể hoặc chuyển sang chế độ TOPIC.'
+                : 'Chủ đề này chưa có câu hỏi trong ngân hàng. Hãy chọn chủ đề khác.';
             throw new ApiError('INVALID_ARGUMENT', message);
           }
           throw err;
@@ -232,14 +232,14 @@ export function createGrpcInterview(transport: Transport): InterviewApi {
         yield { type: 'feedback_delta', text: feedback };
       }
       const guardBlocked = isGuardBlocked(res);
-      const hasGradedNuggets = (res.grading?.nuggets?.length ?? 0) > 0;
+      const repeat = res.nextQuestion?.policyAction === PolicyAction.REPEAT;
       const action = res.isCompleted
         ? 'stop'
         : res.nextQuestion
           ? toNextAction(res.nextQuestion.policyAction)
           : 'advance';
       const score =
-        (!guardBlocked || hasGradedNuggets) && res.grading?.updatedScore
+        !guardBlocked && res.grading?.updatedScore
           ? toScorePercent(res.grading.updatedScore.mean)
           : undefined;
       const sources = (res.grading?.retrievedSources ?? []).map(toSource);
@@ -252,6 +252,7 @@ export function createGrpcInterview(transport: Transport): InterviewApi {
         score,
         sources,
         guardBlocked,
+        repeat,
       };
     },
 

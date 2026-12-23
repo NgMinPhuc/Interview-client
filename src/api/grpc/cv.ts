@@ -1,4 +1,4 @@
-import { createClient, type Client, type Transport } from '@connectrpc/connect';
+import { Code, ConnectError, createClient, type Client, type Transport } from '@connectrpc/connect';
 import { CvFileFormat, CvService } from '../../gen/cv/cv_service_pb';
 import { ApiError } from '../errors';
 import type { CvApi } from '../ports';
@@ -11,6 +11,32 @@ export const AUTO_PROFILE_LABEL = 'auto-profile';
 export const TOPIC_JD_PREFIX = 'Topic: ';
 const LIST_PAGE_SIZE = 20;
 const MISSING_JD_MESSAGE = 'Vui lòng dán mô tả công việc (JD) trước khi phân tích.';
+
+function mapUploadCvError(err: unknown): ApiError {
+  if (err instanceof ApiError) return err;
+  const connectErr = ConnectError.from(err);
+  switch (connectErr.code) {
+    case Code.InvalidArgument:
+    case Code.FailedPrecondition:
+    case Code.OutOfRange:
+      return new ApiError(
+        'INVALID_ARGUMENT',
+        'Không thể đọc tệp CV. Hãy kiểm tra định dạng (.pdf, .docx, .txt, .md), dung lượng (tối đa 5 MB cho PDF/DOCX hoặc 100 KB cho tệp văn bản) và đảm bảo tệp không bị hỏng hoặc trống.',
+      );
+    case Code.Unauthenticated:
+      return new ApiError(
+        'UNAUTHENTICATED',
+        'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại rồi tải CV lên.',
+      );
+    case Code.PermissionDenied:
+      return new ApiError('PERMISSION_DENIED', 'Bạn không có quyền tải CV lên.');
+    default:
+      return new ApiError(
+        'UNAVAILABLE',
+        'Không thể tải CV lên lúc này do lỗi tạm thời. Vui lòng thử lại sau ít phút.',
+      );
+  }
+}
 
 function detectFormat(file: File): CvFileFormat {
   const name = file.name.toLowerCase();
@@ -72,7 +98,12 @@ export function createGrpcCv(transport: Transport): CvApi {
                 fileContent: new Uint8Array(await input.file.arrayBuffer()),
                 label: input.file.name,
               };
-        const res = await client.uploadCv(req, { signal });
+        let res;
+        try {
+          res = await client.uploadCv(req, { signal });
+        } catch (err) {
+          throw mapUploadCvError(err);
+        }
         return {
           id: res.cvId,
           skills: res.extractedSkills.map((s) => ({ skillId: s.skillId, level: 'STRONG' as const })),

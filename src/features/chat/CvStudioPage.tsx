@@ -6,6 +6,7 @@ import type { CvProfile, CvSuggestion } from '../../api/types';
 import { useAuth } from '../../auth';
 import { AsciiSpinner, Badge, Button, EmptyState, ErrorBox, TextArea } from '../../ui';
 import { CandidateLayout } from './CandidateLayout';
+import { formatRedactedTokens, stripBasicMarkdown } from './cvDisplay';
 import { OnboardingGuide, type OnboardingStep } from './OnboardingGuide';
 
 const SAMPLE_JD = `Senior Backend Engineer (Go / PostgreSQL)
@@ -111,6 +112,35 @@ const SKILL_BADGE_TONE: Record<SkillLevel, 'accent' | 'warn' | 'danger'> = {
   GAP: 'danger',
 };
 
+const SNIPPET_PREVIEW_CHARS = 240;
+
+function SourceSnippet({ snippet }: { snippet: string }) {
+  const [expanded, setExpanded] = useState(false);
+  const cleaned = stripBasicMarkdown(snippet);
+  const isLong = cleaned.length > SNIPPET_PREVIEW_CHARS || cleaned.split('\n').length > 4;
+
+  return (
+    <div className="mt-1.5 space-y-1.5">
+      <p
+        className={`m-0 whitespace-pre-wrap break-words [overflow-wrap:anywhere] font-sans text-xs text-fg/90 ${
+          !expanded && isLong ? 'line-clamp-4' : ''
+        }`}
+      >
+        {cleaned}
+      </p>
+      {isLong ? (
+        <button
+          type="button"
+          onClick={() => setExpanded((prev) => !prev)}
+          className="cursor-pointer border-0 bg-transparent p-0 font-sans text-[11px] font-medium text-accent hover:underline"
+        >
+          {expanded ? 'Show less' : 'Show more'}
+        </button>
+      ) : null}
+    </div>
+  );
+}
+
 function SuggestionDiffCard({ suggestion }: { suggestion: CvSuggestion }) {
   const [copied, setCopied] = useState(false);
   const [sourcesOpen, setSourcesOpen] = useState(false);
@@ -129,9 +159,12 @@ function SuggestionDiffCard({ suggestion }: { suggestion: CvSuggestion }) {
 
   const isStudyCard =
     suggestion.kind === 'STUDY_RECOMMENDATION' || !suggestion.rewritten.trim();
+  const displayOriginal = formatRedactedTokens(suggestion.original);
+  const displayRewritten = formatRedactedTokens(suggestion.rewritten);
+  const displayRationale = suggestion.rationale ? formatRedactedTokens(suggestion.rationale) : '';
 
   const handleCopy = async () => {
-    const ok = await copyTextToClipboard(suggestion.rewritten);
+    const ok = await copyTextToClipboard(displayRewritten);
     if (!ok || !mountedRef.current) return;
     setCopied(true);
     if (copyTimerRef.current !== null) {
@@ -141,10 +174,10 @@ function SuggestionDiffCard({ suggestion }: { suggestion: CvSuggestion }) {
   };
 
   return (
-    <article className="px-card space-y-4 p-5">
+    <article className="px-card min-w-0 space-y-4 p-5">
       <header className="flex flex-wrap items-center justify-between gap-2 border-b-2 border-border pb-3">
-        <div className="flex flex-wrap items-center gap-2.5">
-          <h3 className="m-0 font-sans text-sm font-semibold text-fg">
+        <div className="flex min-w-0 flex-wrap items-center gap-2.5">
+          <h3 className="m-0 break-words [overflow-wrap:anywhere] font-sans text-sm font-semibold text-fg">
             {isStudyCard ? (suggestion.skillId || suggestion.section) : suggestion.section}
           </h3>
           {!isStudyCard && suggestion.skillId ? (
@@ -167,45 +200,47 @@ function SuggestionDiffCard({ suggestion }: { suggestion: CvSuggestion }) {
         ) : null}
       </header>
 
-      {suggestion.rationale ? (
-        <p className="m-0 font-sans text-xs leading-relaxed text-fg/90">{suggestion.rationale}</p>
+      {displayRationale ? (
+        <p className="m-0 break-words [overflow-wrap:anywhere] font-sans text-xs leading-relaxed text-fg/90">
+          {displayRationale}
+        </p>
       ) : null}
 
       {isStudyCard ? (
-        suggestion.original.trim() ? (
-          <div className="border-2 border-border bg-bg p-3.5">
+        displayOriginal.trim() ? (
+          <div className="min-w-0 border-2 border-border bg-bg p-3.5">
             <p className="m-0 font-sans text-[11px] font-semibold uppercase tracking-wider text-muted">
               Related CV excerpt
             </p>
-            <p className="m-0 mt-2 font-sans text-xs leading-relaxed text-fg/85">
-              {suggestion.original}
+            <p className="m-0 mt-2 break-words [overflow-wrap:anywhere] font-sans text-xs leading-relaxed text-fg/85">
+              {displayOriginal}
             </p>
           </div>
         ) : null
       ) : (
         <div className="grid grid-cols-1 gap-3 xl:grid-cols-2">
-          <div className="border-2 border-danger/40 bg-danger/10 p-3.5">
+          <div className="min-w-0 border-2 border-danger/40 bg-danger/10 p-3.5">
             <p className="m-0 font-sans text-[11px] font-semibold uppercase tracking-wider text-danger">
               Original (Before)
             </p>
-            <p className="m-0 mt-2 font-sans text-xs leading-relaxed text-fg/85">
-              {suggestion.original}
+            <p className="m-0 mt-2 break-words [overflow-wrap:anywhere] font-sans text-xs leading-relaxed text-fg/85">
+              {displayOriginal}
             </p>
           </div>
 
-          <div className="border-2 border-green/40 bg-green/10 p-3.5">
+          <div className="min-w-0 border-2 border-green/40 bg-green/10 p-3.5">
             <p className="m-0 font-sans text-[11px] font-semibold uppercase tracking-wider text-green">
               Suggested Rewrite (After)
             </p>
-            <p className="m-0 mt-2 font-sans text-xs leading-relaxed text-fg">
-              {suggestion.rewritten}
+            <p className="m-0 mt-2 break-words [overflow-wrap:anywhere] font-sans text-xs leading-relaxed text-fg">
+              {displayRewritten}
             </p>
           </div>
         </div>
       )}
 
       {suggestion.sources.length > 0 ? (
-        <div className="border-t-2 border-border pt-3">
+        <div className="min-w-0 border-t-2 border-border pt-3">
           <button
             type="button"
             aria-expanded={sourcesOpen}
@@ -220,18 +255,16 @@ function SuggestionDiffCard({ suggestion }: { suggestion: CvSuggestion }) {
               {suggestion.sources.map((src, idx) => (
                 <li
                   key={`${src.chunkId}-${idx}`}
-                  className="border-2 border-border bg-bg p-3 text-xs"
+                  className="min-w-0 border-2 border-border bg-bg p-3 text-xs"
                 >
-                  <p className="m-0 flex flex-wrap items-center gap-1.5">
+                  <p className="m-0 flex flex-wrap items-center gap-1.5 break-words [overflow-wrap:anywhere]">
                     <span className="font-semibold text-accent">{src.title}</span>
                     <span aria-hidden="true" className="text-muted">
                       /
                     </span>
                     <span className="font-mono text-[11px] text-muted">{src.headingPath}</span>
                   </p>
-                  {src.snippet ? (
-                    <p className="m-0 mt-1.5 font-sans text-xs text-fg/90">{src.snippet}</p>
-                  ) : null}
+                  {src.snippet ? <SourceSnippet snippet={src.snippet} /> : null}
                 </li>
               ))}
             </ul>
@@ -268,6 +301,7 @@ export function CvStudioPage() {
   const [uploadError, setUploadError] = useState<string | null>(null);
 
   const [suggestions, setSuggestions] = useState<CvSuggestion[]>([]);
+  const [hasRequestedSuggestions, setHasRequestedSuggestions] = useState(false);
   const [streaming, setStreaming] = useState(false);
   const [suggestError, setSuggestError] = useState<string | null>(null);
 
@@ -352,6 +386,7 @@ export function CvStudioPage() {
     suggestAbortRef.current = controller;
 
     setSuggestions([]);
+    setHasRequestedSuggestions(false);
     setSuggestError(null);
     setStreaming(true);
 
@@ -366,6 +401,10 @@ export function CvStudioPage() {
       for await (const item of api.cv.suggestImprovements({ jdId }, { signal: controller.signal })) {
         if (controller.signal.aborted) break;
         setSuggestions((prev) => [...prev, item]);
+      }
+
+      if (!controller.signal.aborted) {
+        setHasRequestedSuggestions(true);
       }
 
       if (jdId && !controller.signal.aborted) {
@@ -398,7 +437,7 @@ export function CvStudioPage() {
 
   return (
     <CandidateLayout>
-      <main className="flex flex-1 flex-col">
+      <main className="flex min-w-0 flex-1 flex-col">
         <div className="mx-auto w-full max-w-7xl flex-1 space-y-6 px-4 py-6 pb-24 sm:px-6 lg:py-8">
           <header className="flex flex-wrap items-end justify-between gap-4 border-b border-border pb-5">
             <div className="space-y-1">
@@ -457,7 +496,7 @@ export function CvStudioPage() {
 
             <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
               {/* Step 1: CV */}
-              <div className="cand-card space-y-4 p-5">
+              <div className="cand-card min-w-0 space-y-4 p-5">
                 <div className="space-y-0.5 border-b border-border pb-3">
                   <span className="text-[11px] font-semibold uppercase tracking-wider text-accent">
                     Bước 1
@@ -503,7 +542,7 @@ export function CvStudioPage() {
               </div>
 
               {/* Step 2: JD */}
-              <div className="cand-card flex flex-col justify-between space-y-4 p-5">
+              <div className="cand-card flex min-w-0 flex-col justify-between space-y-4 p-5">
                 <div className="space-y-4">
                   <div className="flex items-start justify-between gap-2 border-b border-border pb-3">
                     <div className="space-y-0.5">
@@ -548,7 +587,7 @@ export function CvStudioPage() {
             className="grid grid-cols-1 items-start gap-6 lg:grid-cols-12"
           >
             {/* Left pane: Skill Matrix + Missing Gaps */}
-            <div className="space-y-6 lg:col-span-5">
+            <div className="min-w-0 space-y-6 lg:col-span-5">
 
               {/* Extracted Skill Matrix */}
               <section aria-label="Skill Matrix" className="px-card space-y-4 p-5">
@@ -572,9 +611,9 @@ export function CvStudioPage() {
                     {profile.skills.map((s) => (
                       <div
                         key={s.skillId}
-                        className={`flex items-center justify-between gap-2 border-2 px-3 py-2.5 ${SKILL_CARD_STYLE[s.level]}`}
+                        className={`flex min-w-0 items-start justify-between gap-2 border-2 px-3 py-2.5 ${SKILL_CARD_STYLE[s.level]}`}
                       >
-                        <span className="truncate font-mono text-xs font-medium text-fg">
+                        <span className="min-w-0 break-words [overflow-wrap:anywhere] font-mono text-xs font-medium text-fg">
                           {s.skillId}
                         </span>
                         <Badge tone={SKILL_BADGE_TONE[s.level]}>{s.level}</Badge>
@@ -606,7 +645,7 @@ export function CvStudioPage() {
                           aria-hidden="true"
                           className="inline-block h-2 w-2 shrink-0 bg-warn"
                         />
-                        <span className="font-mono text-xs">{gap}</span>
+                        <span className="min-w-0 break-words [overflow-wrap:anywhere] font-mono text-xs">{gap}</span>
                       </li>
                     ))}
                   </ul>
@@ -617,7 +656,7 @@ export function CvStudioPage() {
             {/* Right pane: Side-by-Side Diff Review Board */}
             <section
               aria-label="Side-by-side diff review board"
-              className="space-y-4 lg:col-span-7"
+              className="min-w-0 space-y-4 lg:col-span-7"
             >
               <div className="px-card flex flex-wrap items-center justify-between gap-3 p-5">
                 <div className="space-y-0.5">
@@ -649,6 +688,13 @@ export function CvStudioPage() {
                 ) : streaming ? (
                   <div className="px-card py-12 text-center">
                     <AsciiSpinner label="Generating rewrite suggestions" />
+                  </div>
+                ) : hasRequestedSuggestions && !suggestError ? (
+                  <div className="px-card p-8">
+                    <EmptyState
+                      title="Chưa có gợi ý nào cho mô tả công việc này"
+                      hint="Có thể mô tả công việc chưa nêu kỹ năng nào có trong ngân hàng câu hỏi, hoặc CV chưa có đoạn nào phù hợp để viết lại. Hãy dán mô tả công việc nêu rõ các công nghệ cụ thể (ví dụ: Go, PostgreSQL, React) rồi thử lại."
+                    />
                   </div>
                 ) : (
                   <div className="px-card p-8">
