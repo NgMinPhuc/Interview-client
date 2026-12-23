@@ -1,4 +1,4 @@
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQueryClient } from '@tanstack/react-query';
 import {
   useCallback,
   useEffect,
@@ -24,6 +24,12 @@ import { ProfilePage } from './ProfilePage';
 import { ReportPanel } from './ReportPanel';
 import { ReportsPage } from './ReportsPage';
 import { TurnCard } from './TurnCard';
+import { useAllSessions } from './useAllSessions';
+
+const MAX_ANSWER_BYTES = 32 * 1024;
+const ANSWER_TOO_LONG_MESSAGE = 'Câu trả lời quá dài (tối đa 32 KB). Vui lòng rút gọn rồi gửi lại.';
+const STALE_SESSION_MESSAGE =
+  'Phiên này đã được tiếp tục ở cửa sổ khác. Câu hỏi hiện tại đã được cập nhật, vui lòng kiểm tra lại trước khi gửi.';
 
 type ChatViewTab = 'chat' | 'report';
 type HubTab = 'new' | 'history';
@@ -35,22 +41,16 @@ const MODE_TONE: Record<SessionMode, BadgeTone> = {
 };
 
 function InterviewWorkspace() {
-  const { user, status: authStatus } = useAuth();
+  const { user } = useAuth();
   const api = useApi();
   const queryClient = useQueryClient();
 
   const {
-    data: sessionsPage,
+    data: sessions = [],
     isLoading: sessionsLoading,
     error: sessionsQueryError,
     refetch: fetchSessions,
-  } = useQuery({
-    queryKey: ['interview', 'sessions', user?.id],
-    queryFn: ({ signal }) => api.interview.listSessions(undefined, { signal }),
-    enabled: authStatus === 'authenticated' && Boolean(user?.id),
-  });
-
-  const sessions = sessionsPage?.items ?? [];
+  } = useAllSessions();
   const sessionsError = sessionsQueryError ? describeError(sessionsQueryError) : null;
 
   const [state, dispatch] = useReducer(chatReducer, INITIAL_CHAT_STATE);
@@ -59,9 +59,12 @@ function InterviewWorkspace() {
   const [answer, setAnswer] = useState('');
   const [reportLoading, setReportLoading] = useState(false);
   const [reportError, setReportError] = useState<string | null>(null);
+  const [ending, setEnding] = useState(false);
 
   const abortRef = useRef<AbortController | null>(null);
   const streamEndRef = useRef<HTMLDivElement | null>(null);
+  const submitInFlightRef = useRef(false);
+  const endInFlightRef = useRef(false);
 
   const cancelInFlight = useCallback(() => {
     abortRef.current?.abort();
@@ -102,6 +105,9 @@ function InterviewWorkspace() {
 
   const handleSelectSession = async (sessionId: string) => {
     cancelInFlight();
+    submitInFlightRef.current = false;
+    endInFlightRef.current = false;
+    setEnding(false);
     const controller = new AbortController();
     abortRef.current = controller;
 
@@ -135,6 +141,9 @@ function InterviewWorkspace() {
 
   const handleNewSession = () => {
     cancelInFlight();
+    submitInFlightRef.current = false;
+    endInFlightRef.current = false;
+    setEnding(false);
     setActiveTab('chat');
     setAnswer('');
     setReportLoading(false);
@@ -144,6 +153,9 @@ function InterviewWorkspace() {
 
   const handleSessionStarted = (session: Session, firstCard: Card) => {
     cancelInFlight();
+    submitInFlightRef.current = false;
+    endInFlightRef.current = false;
+    setEnding(false);
     setActiveTab('chat');
     setAnswer('');
     setReportLoading(false);
@@ -179,18 +191,48 @@ function InterviewWorkspace() {
   };
 
   const submitCurrentAnswer = async () => {
+    if (submitInFlightRef.current) return;
     if (!state.session || !state.currentCard || state.phase !== 'idle') return;
     const trimmed = answer.trim();
     if (!trimmed) return;
 
+    if (new TextEncoder().encode(trimmed).byteLength > MAX_ANSWER_BYTES) {
+      dispatch({ type: 'ERROR', message: ANSWER_TOO_LONG_MESSAGE });
+      return;
+    }
+
+    submitInFlightRef.current = true;
     cancelInFlight();
     const controller = new AbortController();
     abortRef.current = controller;
 
     const sessionId = state.session.id;
+    const expectedCard = state.currentCard;
     dispatch({ type: 'SUBMIT_START' });
 
     try {
+      const freshDetail = await api.interview.getSession(sessionId, { signal: controller.signal });
+      if (controller.signal.aborted) return;
+
+      const isCompleted = freshDetail.session.status === 'COMPLETED';
+      const cardChanged =
+        !freshDetail.currentCard ||
+        freshDetail.currentCard.cardId !== expectedCard.cardId ||
+        freshDetail.currentCard.question !== expectedCard.question;
+
+      if (isCompleted || cardChanged) {
+        dispatch({
+          type: 'LOAD_SUCCESS',
+          detail: freshDetail,
+          report: isCompleted ? state.report : null,
+        });
+        if (isCompleted) {
+          void loadReport(sessionId, controller.signal);
+        }
+        dispatch({ type: 'ERROR', message: STALE_SESSION_MESSAGE });
+        return;
+      }
+
       const { turnNo } = await api.interview.submitAnswer(
         { sessionId, answer: trimmed, stateVersion: state.stateVersion },
         { signal: controller.signal },
@@ -257,6 +299,8 @@ function InterviewWorkspace() {
       if (!controller.signal.aborted) {
         dispatch({ type: 'ERROR', message: describeError(err) });
       }
+    } finally {
+      submitInFlightRef.current = false;
     }
   };
 
@@ -273,7 +317,9 @@ function InterviewWorkspace() {
   };
 
   const handleEndSession = async () => {
-    if (!state.session) return;
+    if (!state.session || endInFlightRef.current) return;
+    endInFlightRef.current = true;
+    setEnding(true);
     cancelInFlight();
     const controller = new AbortController();
     abortRef.current = controller;
@@ -289,6 +335,9 @@ function InterviewWorkspace() {
       if (!controller.signal.aborted) {
         dispatch({ type: 'ERROR', message: describeError(err) });
       }
+    } finally {
+      endInFlightRef.current = false;
+      setEnding(false);
     }
   };
 
@@ -433,7 +482,7 @@ function InterviewWorkspace() {
                   <Button
                     variant="danger"
                     className="px-2.5 py-1 text-xs"
-                    disabled={isBusy}
+                    disabled={isBusy || ending}
                     onClick={() => void handleEndSession()}
                   >
                     End session

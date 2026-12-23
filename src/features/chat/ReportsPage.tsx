@@ -8,6 +8,7 @@ import { useAuth } from '../../auth';
 import { AsciiSpinner, Badge, type BadgeTone, EmptyState, ErrorBox } from '../../ui';
 import { ReportPanel } from './ReportPanel';
 import { CandidateLayout } from './CandidateLayout';
+import { useAllSessions } from './useAllSessions';
 
 const MODE_TONE: Record<SessionMode, BadgeTone> = {
   TOPIC: 'accent',
@@ -39,17 +40,11 @@ export function ReportsPage() {
   const { user, status: authStatus } = useAuth();
 
   const {
-    data: sessionsPage,
+    data: sessions = [],
     isLoading: sessionsLoading,
     error: sessionsQueryError,
     refetch: refetchSessions,
-  } = useQuery({
-    queryKey: ['interview', 'sessions', user?.id],
-    queryFn: ({ signal }) => api.interview.listSessions(undefined, { signal }),
-    enabled: authStatus === 'authenticated' && Boolean(user?.id),
-  });
-
-  const sessions = sessionsPage?.items ?? [];
+  } = useAllSessions();
   const [manualSelectedId, setManualSelectedId] = useState<string | null>(null);
 
   const defaultSelected =
@@ -102,7 +97,7 @@ export function ReportsPage() {
             </div>
 
             <Link
-              to="/app"
+              to="/app/interview"
               className="px-btn-press inline-flex items-center border-2 border-accent bg-accent px-4 py-2 font-sans text-xs font-semibold text-on-accent no-underline transition-colors hover:opacity-90"
             >
               Start New Interview
@@ -235,7 +230,7 @@ export function ReportsPage() {
                     hint="Start and complete an interview session to inspect your per-skill breakdown."
                     action={
                       <Link
-                        to="/app"
+                        to="/app/interview"
                         className="px-btn-press inline-flex items-center border-2 border-accent bg-accent px-4 py-2 font-sans text-xs font-semibold text-on-accent no-underline"
                       >
                         Go to Interview Chat

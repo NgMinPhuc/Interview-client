@@ -1,5 +1,6 @@
 import { createClient, type Client, type Transport } from '@connectrpc/connect';
 import { CvFileFormat, CvService } from '../../gen/cv/cv_service_pb';
+import { ApiError } from '../errors';
 import type { CvApi } from '../ports';
 import type { CvProfile, CvSuggestion } from '../types';
 import { call, toApiError } from './errors';
@@ -9,6 +10,7 @@ import { nextPageToken, pageRequest, timestampToIso } from './mappers';
 export const AUTO_PROFILE_LABEL = 'auto-profile';
 export const TOPIC_JD_PREFIX = 'Topic: ';
 const LIST_PAGE_SIZE = 20;
+const MISSING_JD_MESSAGE = 'Vui lòng dán mô tả công việc (JD) trước khi phân tích.';
 
 function detectFormat(file: File): CvFileFormat {
   const name = file.name.toLowerCase();
@@ -21,34 +23,36 @@ function detectFormat(file: File): CvFileFormat {
 export function createGrpcCv(transport: Transport): CvApi {
   const client: Client<typeof CvService> = createClient(CvService, transport);
 
-  let latestCvId = '';
-  let latestJdId = '';
-
-  async function resolveLatestCvId(signal?: AbortSignal): Promise<string> {
-    if (latestCvId) return latestCvId;
+  // No caching here: this client outlives a logout, so a cached CV would leak to the next user.
+  async function resolveLatestCv(signal?: AbortSignal): Promise<CvProfile | null> {
     let cursor = '';
     for (;;) {
       const res = await client.listCvs({ page: pageRequest(LIST_PAGE_SIZE, cursor) }, { signal });
       const match = res.cvs.find((cv) => cv.label !== AUTO_PROFILE_LABEL);
       if (match) {
-        latestCvId = match.cvId;
-        return latestCvId;
+        return {
+          id: match.cvId,
+          skills: (match.extractedSkills ?? []).map((s) => ({
+            skillId: s.skillId,
+            level: 'STRONG' as const,
+          })),
+          gaps: [],
+          updatedAt: timestampToIso(match.createdAt),
+        };
       }
       const next = nextPageToken(res.page);
-      if (!next) return '';
+      if (!next) return null;
       cursor = next;
     }
   }
 
   async function resolveLatestJdId(signal?: AbortSignal): Promise<string> {
-    if (latestJdId) return latestJdId;
     let cursor = '';
     for (;;) {
       const res = await client.listJds({ page: pageRequest(LIST_PAGE_SIZE, cursor) }, { signal });
       const match = res.jds.find((jd) => !jd.title.startsWith(TOPIC_JD_PREFIX));
       if (match) {
-        latestJdId = match.jdId;
-        return latestJdId;
+        return match.jdId;
       }
       const next = nextPageToken(res.page);
       if (!next) return '';
@@ -69,7 +73,6 @@ export function createGrpcCv(transport: Transport): CvApi {
                 label: input.file.name,
               };
         const res = await client.uploadCv(req, { signal });
-        latestCvId = res.cvId;
         return {
           id: res.cvId,
           skills: res.extractedSkills.map((s) => ({ skillId: s.skillId, level: 'STRONG' as const })),
@@ -82,18 +85,17 @@ export function createGrpcCv(transport: Transport): CvApi {
       call(async () => {
         const title = text.split('\n')[0]?.trim().slice(0, 80) || 'Job Description';
         const res = await client.createJd({ title, rawText: text }, { signal: opts?.signal });
-        latestJdId = res.jdId;
         return { jdId: res.jdId };
       }),
 
     getProfile: (opts) =>
       call(async () => {
         const signal = opts?.signal;
-        const cvId = await resolveLatestCvId(signal);
-        if (!cvId) return null;
-        if (opts?.jdId) latestJdId = opts.jdId;
+        const cv = await resolveLatestCv(signal);
+        if (!cv) return null;
         const jdId = opts?.jdId || (await resolveLatestJdId(signal));
-        const res = await client.getProfile({ cvId, jdId }, { signal });
+        if (!jdId) return cv;
+        const res = await client.getProfile({ cvId: cv.id, jdId }, { signal });
         const profile = res.profile;
         if (!profile) return null;
         const gapSet = new Set(profile.gapSkillIds);
@@ -107,7 +109,7 @@ export function createGrpcCv(transport: Transport): CvApi {
             .map((skillId) => ({ skillId, level: 'GAP' as const })),
         ];
         return {
-          id: cvId,
+          id: cv.id,
           skills,
           gaps: [...profile.gapSkillIds],
           updatedAt: new Date().toISOString(),
@@ -117,8 +119,12 @@ export function createGrpcCv(transport: Transport): CvApi {
     async *suggestImprovements(input, opts): AsyncIterable<CvSuggestion> {
       try {
         const signal = opts?.signal;
-        const cvId = await resolveLatestCvId(signal);
-        const jdId = input.jdId || latestJdId;
+        const cv = await resolveLatestCv(signal);
+        const cvId = cv?.id ?? '';
+        const jdId = input.jdId || (await resolveLatestJdId(signal));
+        if (!jdId) {
+          throw new ApiError('INVALID_ARGUMENT', MISSING_JD_MESSAGE);
+        }
         for await (const msg of client.suggestImprovements({ cvId, jdId }, { signal })) {
           if (msg.suggestion) {
             yield toCvSuggestion(msg.suggestion);

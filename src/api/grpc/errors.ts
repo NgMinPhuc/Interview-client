@@ -26,9 +26,38 @@ const FALLBACK_MESSAGES: Record<ApiErrorCode, string> = {
   INTERNAL: 'Server error. Try again in a moment.',
 };
 
+const NETWORK_ERROR_PATTERNS = [
+  /failed to fetch/i,
+  /load failed/i,
+  /network ?error/i,
+  /network request failed/i,
+  /fetch failed/i,
+];
+
+function isNetworkError(e: unknown): boolean {
+  const candidates: unknown[] = [e];
+  if (e instanceof Error && 'cause' in e && e.cause) {
+    candidates.push(e.cause);
+  }
+  for (const item of candidates) {
+    if (item instanceof TypeError && NETWORK_ERROR_PATTERNS.some((re) => re.test(item.message))) {
+      return true;
+    }
+    if (item instanceof ConnectError && (item.code === Code.Internal || item.code === Code.Unknown)) {
+      if (NETWORK_ERROR_PATTERNS.some((re) => re.test(item.rawMessage))) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
 /** Map any thrown value to ApiError. Internal server detail is never surfaced. */
 export function toApiError(e: unknown): ApiError {
   if (e instanceof ApiError) return e;
+  if (isNetworkError(e)) {
+    return new ApiError('UNAVAILABLE', FALLBACK_MESSAGES.UNAVAILABLE);
+  }
   const err = ConnectError.from(e);
   if (err.code === Code.ResourceExhausted) {
     return new ApiError('UNAVAILABLE', 'Too many requests. Please wait a minute and try again.');
