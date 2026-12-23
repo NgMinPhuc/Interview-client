@@ -59,11 +59,12 @@ function InterviewWorkspace() {
   const [answer, setAnswer] = useState('');
   const [reportLoading, setReportLoading] = useState(false);
   const [reportError, setReportError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
   const [ending, setEnding] = useState(false);
 
   const abortRef = useRef<AbortController | null>(null);
   const streamEndRef = useRef<HTMLDivElement | null>(null);
-  const submitInFlightRef = useRef(false);
+  const submitInFlightRef = useRef<AbortController | null>(null);
   const endInFlightRef = useRef(false);
 
   const cancelInFlight = useCallback(() => {
@@ -105,7 +106,8 @@ function InterviewWorkspace() {
 
   const handleSelectSession = async (sessionId: string) => {
     cancelInFlight();
-    submitInFlightRef.current = false;
+    submitInFlightRef.current = null;
+    setSubmitting(false);
     endInFlightRef.current = false;
     setEnding(false);
     const controller = new AbortController();
@@ -141,7 +143,8 @@ function InterviewWorkspace() {
 
   const handleNewSession = () => {
     cancelInFlight();
-    submitInFlightRef.current = false;
+    submitInFlightRef.current = null;
+    setSubmitting(false);
     endInFlightRef.current = false;
     setEnding(false);
     setActiveTab('chat');
@@ -153,7 +156,8 @@ function InterviewWorkspace() {
 
   const handleSessionStarted = (session: Session, firstCard: Card) => {
     cancelInFlight();
-    submitInFlightRef.current = false;
+    submitInFlightRef.current = null;
+    setSubmitting(false);
     endInFlightRef.current = false;
     setEnding(false);
     setActiveTab('chat');
@@ -201,10 +205,11 @@ function InterviewWorkspace() {
       return;
     }
 
-    submitInFlightRef.current = true;
     cancelInFlight();
     const controller = new AbortController();
     abortRef.current = controller;
+    submitInFlightRef.current = controller;
+    setSubmitting(true);
 
     const sessionId = state.session.id;
     const expectedCard = state.currentCard;
@@ -300,7 +305,10 @@ function InterviewWorkspace() {
         dispatch({ type: 'ERROR', message: describeError(err) });
       }
     } finally {
-      submitInFlightRef.current = false;
+      if (submitInFlightRef.current === controller) {
+        submitInFlightRef.current = null;
+        setSubmitting(false);
+      }
     }
   };
 
@@ -350,7 +358,7 @@ function InterviewWorkspace() {
   };
 
   const activeSession = state.session;
-  const isBusy = state.phase !== 'idle';
+  const isBusy = state.phase !== 'idle' || submitting;
   const hasReportReady = activeSession?.status === 'COMPLETED';
 
   const tabs: { id: ChatViewTab; label: string; indicator?: boolean }[] = [

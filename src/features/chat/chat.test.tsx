@@ -1,9 +1,10 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Route, Routes } from 'react-router';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { SessionDetail } from '../../api/types';
 import { REFRESH_STORAGE_KEY } from '../../auth/AuthProvider';
-import { renderSignedIn, type TEST_USERS } from '../../test/utils';
+import { createTestApi, renderSignedIn, type TEST_USERS } from '../../test/utils';
 import ChatPage from './index';
 
 function renderApp(who: keyof typeof TEST_USERS = 'dev', route = '/app') {
@@ -341,5 +342,76 @@ describe('ChatPage', () => {
         Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined });
       }
     }
+  });
+
+  it('C25: keeps composer and End session disabled until follow-up getSession resolves, then sends next answer once', async () => {
+    const user = userEvent.setup();
+    const testApi = createTestApi();
+    const { api } = testApi;
+    const submitSpy = vi.spyOn(api.interview, 'submitAnswer');
+    const originalGetSession = api.interview.getSession.bind(api.interview);
+
+    let getSessionCalls = 0;
+    let resolveFollowUp: ((detail: SessionDetail) => void) | undefined;
+    let followUpDetailPromise: Promise<SessionDetail> | undefined;
+
+    vi.spyOn(api.interview, 'getSession').mockImplementation((id, opts) => {
+      getSessionCalls += 1;
+      if (getSessionCalls === 2) {
+        followUpDetailPromise = originalGetSession(id, opts);
+        return new Promise<SessionDetail>((resolve) => {
+          resolveFollowUp = resolve;
+        });
+      }
+      return originalGetSession(id, opts);
+    });
+
+    await renderSignedIn(
+      <Routes>
+        <Route path="/app/*" element={<ChatPage />} />
+      </Routes>,
+      'dev',
+      { route: '/app/interview', api: testApi.api, tokens: testApi.tokens },
+    );
+
+    await user.type(await screen.findByLabelText(/topic/i), 'go concurrency');
+    await user.selectOptions(screen.getByLabelText(/max turns/i), '3');
+    await user.click(screen.getByRole('button', { name: 'Start interview' }));
+
+    const answerBox = await screen.findByLabelText(/your answer/i);
+    await user.type(answerBox, 'First answer using context');
+    await user.click(screen.getByRole('button', { name: 'Submit answer' }));
+
+    // Turn 1 result is shown while follow-up getSession is still pending
+    const turn1 = await screen.findByRole('article', { name: 'Turn 1' });
+    expect(await within(turn1).findByText('probe')).toBeInTheDocument();
+
+    expect(screen.getByLabelText(/your answer/i)).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Submit answer' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'End session' })).toBeDisabled();
+
+    // Resolve the delayed follow-up getSession
+    const hydratedDetail = await followUpDetailPromise!;
+    resolveFollowUp!(hydratedDetail);
+
+    await waitFor(() => {
+      expect(screen.getByLabelText(/your answer/i)).toBeEnabled();
+    });
+    expect(screen.getByRole('button', { name: 'End session' })).toBeEnabled();
+
+    // Type and submit the next answer; it should be sent exactly once
+    await user.type(screen.getByLabelText(/your answer/i), 'Second answer with details');
+    expect(screen.getByLabelText(/your answer/i)).toHaveValue('Second answer with details');
+    const submitBtn = screen.getByRole('button', { name: 'Submit answer' });
+    expect(submitBtn).toBeEnabled();
+    await user.click(submitBtn);
+
+    await waitFor(() => {
+      expect(submitSpy).toHaveBeenCalledTimes(2);
+    });
+    expect(submitSpy).toHaveBeenLastCalledWith(
+      expect.objectContaining({ answer: 'Second answer with details' }),
+      expect.anything(),
+    );
   });
 });
