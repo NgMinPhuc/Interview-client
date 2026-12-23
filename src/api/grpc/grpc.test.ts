@@ -1,7 +1,7 @@
 import { Code, ConnectError, createClient, createRouterTransport, type Transport } from '@connectrpc/connect';
 import { createGrpcWebTransport } from '@connectrpc/connect-web';
 import { describe, expect, it } from 'vitest';
-import { GuardVerdict, NuggetLabel } from '../../gen/common/common_pb';
+import { GuardVerdict, NuggetLabel, PolicyAction } from '../../gen/common/common_pb';
 import { CvService } from '../../gen/cv/cv_service_pb';
 import { IdentityService } from '../../gen/identity/identity_pb';
 import { ApiError } from '../errors';
@@ -435,6 +435,230 @@ describe('createGrpcInterview guard-blocked turns (J6b)', () => {
     expect(secondNext?.type === 'next' && secondNext.guardBlocked).toBe(true);
     expect(secondNext?.type === 'next' && secondNext.repeat).toBe(false);
     expect(secondNext?.type === 'next' && secondNext.score).toBeUndefined();
+  });
+
+  it('keeps turnsAsked equal to counted turns (3/3) in a 3-turn session with one repeated block', async () => {
+    let serverTurnCount = 0;
+    const responses = [
+      { guardVerdict: GuardVerdict.OFF_TOPIC, policyAction: PolicyAction.REPEAT, cardId: 'c1', counted: false },
+      { guardVerdict: GuardVerdict.PASS, policyAction: PolicyAction.ADVANCE, cardId: 'c2', counted: true },
+      { guardVerdict: GuardVerdict.PASS, policyAction: PolicyAction.ADVANCE, cardId: 'c3', counted: true },
+      { guardVerdict: GuardVerdict.PASS, policyAction: PolicyAction.ADVANCE, cardId: 'c4', counted: true },
+    ];
+    let idx = 0;
+
+    const transport: Transport = {
+      unary: async (method) => {
+        if (method.localName === 'listCvs') return { message: { cvs: [{ cvId: 'cv-1' }] } } as never;
+        if (method.localName === 'createJd') return { message: { jdId: 'jd-1' } } as never;
+        if (method.localName === 'startSession') {
+          return {
+            message: {
+              sessionId: 'ses-single-block',
+              firstQuestion: { cardId: 'c1', skillId: 'go.concurrency', questionText: 'Q1' },
+            },
+          } as never;
+        }
+        if (method.localName === 'submitAnswer') {
+          const step = responses[idx++]!;
+          if (step.counted) serverTurnCount += 1;
+          return {
+            message: {
+              guardVerdict: step.guardVerdict,
+              nextQuestion: {
+                cardId: step.cardId,
+                skillId: 'go.concurrency',
+                questionText: `Question ${step.cardId}`,
+                policyAction: step.policyAction,
+              },
+              isCompleted: false,
+            },
+          } as never;
+        }
+        if (method.localName === 'getSession') {
+          return { message: { sessionId: 'ses-single-block', turnCount: serverTurnCount, status: 1 } } as never;
+        }
+        if (method.localName === 'endSession') {
+          return { message: {} } as never;
+        }
+        throw new Error(`Unexpected RPC: ${method.localName}`);
+      },
+      stream: async () => {
+        throw new Error('Unexpected stream RPC');
+      },
+    };
+
+    const interview = createGrpcInterview(transport);
+    const created = await interview.createSession({ mode: 'TOPIC', topic: 'Go', maxTurns: 3 });
+    expect(created.turnsAsked).toBe(0);
+
+    const turnNos: number[] = [];
+    for (let i = 0; i < responses.length; i++) {
+      const { turnNo } = await interview.submitAnswer({
+        sessionId: created.id,
+        answer: `answer ${i + 1}`,
+        stateVersion: i + 1,
+      });
+      turnNos.push(turnNo);
+      for await (const ev of interview.streamTurn({ sessionId: created.id, turnNo })) {
+        expect(ev).toBeDefined();
+      }
+      const hydrated = await interview.getSession(created.id);
+      expect(hydrated.session.turnsAsked).toBe(serverTurnCount);
+    }
+
+    expect(turnNos).toEqual([1, 2, 3, 4]);
+    const ended = await interview.endSession(created.id);
+    expect(ended.turnsAsked).toBe(3);
+  });
+
+  it('keeps turnsAsked equal to counted turns (3/3) in a 3-turn session with a double block', async () => {
+    let serverTurnCount = 0;
+    const responses = [
+      { guardVerdict: GuardVerdict.OFF_TOPIC, policyAction: PolicyAction.REPEAT, cardId: 'c1', counted: false },
+      { guardVerdict: GuardVerdict.OFF_TOPIC, policyAction: PolicyAction.ADVANCE, cardId: 'c2', counted: true },
+      { guardVerdict: GuardVerdict.PASS, policyAction: PolicyAction.ADVANCE, cardId: 'c3', counted: true },
+      { guardVerdict: GuardVerdict.PASS, policyAction: PolicyAction.ADVANCE, cardId: 'c4', counted: true },
+    ];
+    let idx = 0;
+
+    const transport: Transport = {
+      unary: async (method) => {
+        if (method.localName === 'listCvs') return { message: { cvs: [{ cvId: 'cv-1' }] } } as never;
+        if (method.localName === 'createJd') return { message: { jdId: 'jd-1' } } as never;
+        if (method.localName === 'startSession') {
+          return {
+            message: {
+              sessionId: 'ses-double-block',
+              firstQuestion: { cardId: 'c1', skillId: 'go.concurrency', questionText: 'Q1' },
+            },
+          } as never;
+        }
+        if (method.localName === 'submitAnswer') {
+          const step = responses[idx++]!;
+          if (step.counted) serverTurnCount += 1;
+          return {
+            message: {
+              guardVerdict: step.guardVerdict,
+              nextQuestion: {
+                cardId: step.cardId,
+                skillId: 'go.concurrency',
+                questionText: `Question ${step.cardId}`,
+                policyAction: step.policyAction,
+              },
+              isCompleted: false,
+            },
+          } as never;
+        }
+        if (method.localName === 'getSession') {
+          return { message: { sessionId: 'ses-double-block', turnCount: serverTurnCount, status: 1 } } as never;
+        }
+        if (method.localName === 'endSession') {
+          return { message: {} } as never;
+        }
+        throw new Error(`Unexpected RPC: ${method.localName}`);
+      },
+      stream: async () => {
+        throw new Error('Unexpected stream RPC');
+      },
+    };
+
+    const interview = createGrpcInterview(transport);
+    const created = await interview.createSession({ mode: 'TOPIC', topic: 'Go', maxTurns: 3 });
+
+    for (let i = 0; i < responses.length; i++) {
+      const { turnNo } = await interview.submitAnswer({
+        sessionId: created.id,
+        answer: `answer ${i + 1}`,
+        stateVersion: i + 1,
+      });
+      for await (const ev of interview.streamTurn({ sessionId: created.id, turnNo })) {
+        expect(ev).toBeDefined();
+      }
+      await interview.getSession(created.id);
+    }
+
+    const ended = await interview.endSession(created.id);
+    expect(ended.turnsAsked).toBe(3);
+  });
+
+  it('tracks counted turns accurately when resumed after reload and followed by more answers', async () => {
+    let serverTurnCount = 2;
+    let submitCall = 0;
+
+    const transport: Transport = {
+      unary: async (method) => {
+        if (method.localName === 'getSession') {
+          return {
+            message: {
+              sessionId: 'ses-resumed',
+              turnCount: serverTurnCount,
+              status: 1,
+              currentQuestion: { cardId: 'c3', skillId: 'go.concurrency', questionText: 'Q3' },
+            },
+          } as never;
+        }
+        if (method.localName === 'submitAnswer') {
+          submitCall += 1;
+          if (submitCall === 1) {
+            return {
+              message: {
+                guardVerdict: GuardVerdict.OFF_TOPIC,
+                nextQuestion: {
+                  cardId: 'c3',
+                  skillId: 'go.concurrency',
+                  questionText: 'Q3',
+                  policyAction: PolicyAction.REPEAT,
+                },
+                isCompleted: false,
+              },
+            } as never;
+          }
+          serverTurnCount += 1;
+          return {
+            message: {
+              guardVerdict: GuardVerdict.PASS,
+              nextQuestion: {
+                cardId: 'c4',
+                skillId: 'go.concurrency',
+                questionText: 'Q4',
+                policyAction: PolicyAction.ADVANCE,
+              },
+              isCompleted: false,
+            },
+          } as never;
+        }
+        if (method.localName === 'endSession') {
+          return { message: {} } as never;
+        }
+        throw new Error(`Unexpected RPC: ${method.localName}`);
+      },
+      stream: async () => {
+        throw new Error('Unexpected stream RPC');
+      },
+    };
+
+    // Fresh client simulates reload
+    const interview = createGrpcInterview(transport);
+    const loaded = await interview.getSession('ses-resumed');
+    expect(loaded.session.turnsAsked).toBe(2);
+
+    // Blocked repeat after reload does not increment counted turns
+    const blocked = await interview.submitAnswer({ sessionId: 'ses-resumed', answer: 'off topic', stateVersion: 3 });
+    expect(blocked.turnNo).toBe(3);
+    for await (const ev of interview.streamTurn({ sessionId: 'ses-resumed', turnNo: blocked.turnNo })) {
+      expect(ev).toBeDefined();
+    }
+
+    // Ending early right now would report 2; answering properly brings it to 3
+    const counted = await interview.submitAnswer({ sessionId: 'ses-resumed', answer: 'good answer', stateVersion: 4 });
+    expect(counted.turnNo).toBe(4);
+    for await (const ev of interview.streamTurn({ sessionId: 'ses-resumed', turnNo: counted.turnNo })) {
+      expect(ev).toBeDefined();
+    }
+
+    const ended = await interview.endSession('ses-resumed');
+    expect(ended.turnsAsked).toBe(3);
   });
 });
 
