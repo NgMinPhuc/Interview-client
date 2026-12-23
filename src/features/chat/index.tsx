@@ -269,13 +269,17 @@ function InterviewWorkspace() {
             // Non-fatal: turn feedback and next card are already displayed.
           }
 
+          const isRepeat = Boolean(
+            event.guardBlocked &&
+              (event.repeat ?? (event.card && event.card.cardId === expectedCard.cardId)),
+          );
           const maxTurns = hydratedDetail?.session.maxTurns || state.session.maxTurns;
           const gradedTurns =
             hydratedDetail && hydratedDetail.turns.length > 0
               ? hydratedDetail.turns.filter((t) => t.status === 'DONE').length
               : hydratedDetail
                 ? hydratedDetail.session.turnsAsked
-                : state.session.turnsAsked + (event.guardBlocked ? 0 : 1);
+                : state.session.turnsAsked + (isRepeat ? 0 : 1);
 
           if (event.action === 'stop') {
             void loadReport(sessionId, controller.signal);
@@ -603,9 +607,13 @@ function InterviewWorkspace() {
 
                     {state.turns.map((turn) => (
                       <TurnCard
-                        key={turn.turnNo}
+                        key={
+                          turn.attempt !== undefined
+                            ? `${turn.turnNo}-attempt-${turn.attempt}`
+                            : `turn-${turn.turnNo}`
+                        }
                         turn={turn}
-                        isStreaming={state.streamingTurnNo === turn.turnNo}
+                        isStreaming={state.phase === 'streaming' && turn.status === 'EVALUATING'}
                         streamingFeedback={state.streamingFeedback}
                       />
                     ))}

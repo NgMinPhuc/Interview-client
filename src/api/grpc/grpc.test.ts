@@ -289,7 +289,7 @@ describe('createGrpcInterview.createSession', () => {
     };
   }
 
-  it('maps FAILED_PRECONDITION with server message to Vietnamese ApiError', async () => {
+  it('maps FAILED_PRECONDITION in TOPIC mode without raw server detail', async () => {
     const interview = createGrpcInterview(
       makeMockTransport(
         new ConnectError('no questions for skills: distributed_systems', Code.FailedPrecondition),
@@ -306,21 +306,29 @@ describe('createGrpcInterview.createSession', () => {
     expect(caught).toBeInstanceOf(ApiError);
     expect((caught as ApiError).code).toBe('INVALID_ARGUMENT');
     expect((caught as ApiError).message).toBe(
-      'Chủ đề này chưa có câu hỏi trong ngân hàng: no questions for skills: distributed_systems. Hãy chọn chủ đề khác.',
+      'Chủ đề này chưa có câu hỏi trong ngân hàng. Hãy chọn chủ đề khác.',
     );
   });
 
-  it('maps FAILED_PRECONDITION without server detail to clean Vietnamese ApiError', async () => {
-    const interview = createGrpcInterview(
-      makeMockTransport(new ConnectError('', Code.FailedPrecondition)),
-    );
+  it('maps FAILED_PRECONDITION in JD and PERSONALIZED modes to JD-specific guidance without raw server detail', async () => {
+    for (const mode of ['JD', 'PERSONALIZED'] as const) {
+      const interview = createGrpcInterview(
+        makeMockTransport(new ConnectError('no questions available', Code.FailedPrecondition)),
+      );
 
-    await expect(
-      interview.createSession({ mode: 'TOPIC', topic: 'unknown', maxTurns: 3 }),
-    ).rejects.toMatchObject({
-      code: 'INVALID_ARGUMENT',
-      message: 'Chủ đề này chưa có câu hỏi trong ngân hàng. Hãy chọn chủ đề khác.',
-    });
+      await expect(
+        interview.createSession({
+          mode,
+          jobDescription: 'Looking for an office manager',
+          cvId: mode === 'PERSONALIZED' ? 'cv-1' : undefined,
+          maxTurns: 3,
+        }),
+      ).rejects.toMatchObject({
+        code: 'INVALID_ARGUMENT',
+        message:
+          'Không tìm thấy kỹ năng nào trong mô tả công việc khớp với ngân hàng câu hỏi. Hãy dán mô tả công việc nêu rõ các công nghệ cụ thể hoặc chuyển sang chế độ TOPIC.',
+      });
+    }
   });
 
   it('preserves standard error mapping for non-FAILED_PRECONDITION errors', async () => {
@@ -337,8 +345,8 @@ describe('createGrpcInterview.createSession', () => {
   });
 });
 
-describe('createGrpcInterview guard-blocked turns (C13/C14)', () => {
-  it('omits score for guard-blocked turns unless nuggets were graded and keeps turnNo increasing after getSession', async () => {
+describe('createGrpcInterview guard-blocked turns (J6b)', () => {
+  it('never emits a score for guard-blocked turns and distinguishes REPEAT from counted skip', async () => {
     let submitCall = 0;
     const transport: Transport = {
       unary: async (method) => {
@@ -359,7 +367,7 @@ describe('createGrpcInterview guard-blocked turns (C13/C14)', () => {
                   skillId: 'go.concurrency',
                   difficulty: 2,
                   questionText: 'How do you stop a goroutine leak?',
-                  policyAction: 0,
+                  policyAction: 5, // PolicyAction.REPEAT
                 },
                 isCompleted: false,
               },
@@ -367,11 +375,11 @@ describe('createGrpcInterview guard-blocked turns (C13/C14)', () => {
           }
           return {
             message: {
-              guardVerdict: GuardVerdict.TOO_SHORT,
+              guardVerdict: GuardVerdict.OFF_TOPIC,
               grading: {
-                guardVerdict: GuardVerdict.TOO_SHORT,
-                updatedScore: { mean: 0.8 },
-                nuggets: [{ nuggetText: 'Use context', label: NuggetLabel.COVERED, quote: 'ctx' }],
+                guardVerdict: GuardVerdict.OFF_TOPIC,
+                updatedScore: { mean: 0.67 },
+                nuggets: [{ nuggetText: 'Use context', label: NuggetLabel.MISSING, quote: '' }],
                 retrievedSources: [],
               },
               nextQuestion: {
@@ -379,7 +387,7 @@ describe('createGrpcInterview guard-blocked turns (C13/C14)', () => {
                 skillId: 'postgres.indexing',
                 difficulty: 2,
                 questionText: 'Next question?',
-                policyAction: 0,
+                policyAction: 1, // PolicyAction.ADVANCE
               },
               isCompleted: false,
             },
@@ -411,12 +419,13 @@ describe('createGrpcInterview guard-blocked turns (C13/C14)', () => {
     }
     const firstNext = firstEvents.find((e) => e.type === 'next');
     expect(firstNext?.type === 'next' && firstNext.guardBlocked).toBe(true);
+    expect(firstNext?.type === 'next' && firstNext.repeat).toBe(true);
     expect(firstNext?.type === 'next' && firstNext.score).toBeUndefined();
 
     // Hydrating session with server turnCount=0 must not reset turnCounters back to 0
     await interview.getSession('ses-1');
 
-    const second = await interview.submitAnswer({ sessionId: 'ses-1', answer: 'ctx', stateVersion: 2 });
+    const second = await interview.submitAnswer({ sessionId: 'ses-1', answer: 'still off topic', stateVersion: 2 });
     expect(second.turnNo).toBe(2);
     const secondEvents = [];
     for await (const ev of interview.streamTurn({ sessionId: 'ses-1', turnNo: second.turnNo })) {
@@ -424,6 +433,7 @@ describe('createGrpcInterview guard-blocked turns (C13/C14)', () => {
     }
     const secondNext = secondEvents.find((e) => e.type === 'next');
     expect(secondNext?.type === 'next' && secondNext.guardBlocked).toBe(true);
-    expect(secondNext?.type === 'next' && secondNext.score).toBe(80);
+    expect(secondNext?.type === 'next' && secondNext.repeat).toBe(false);
+    expect(secondNext?.type === 'next' && secondNext.score).toBeUndefined();
   });
 });

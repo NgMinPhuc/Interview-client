@@ -80,6 +80,7 @@ export type TurnEvent =
       score?: number;
       sources?: Source[];
       guardBlocked?: boolean;
+      repeat?: boolean;
     };
 
 export interface SkillReport {

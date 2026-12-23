@@ -20,9 +20,13 @@ const NEXT_TONE: Record<NextAction, BadgeTone> = {
 export function TurnCard({ turn, isStreaming, streamingFeedback }: TurnCardProps) {
   const [sourcesOpen, setSourcesOpen] = useState(false);
   const feedback = isStreaming ? streamingFeedback : turn.feedback;
+  const turnLabel =
+    turn.attempt !== undefined
+      ? `Turn ${turn.turnNo}, attempt ${turn.attempt}`
+      : `Turn ${turn.turnNo}`;
 
   return (
-    <article className="space-y-4" aria-label={`Turn ${turn.turnNo}`}>
+    <article className="space-y-4" aria-label={turnLabel}>
       {/* Interviewer question (left-aligned pixel card) */}
       <div className="px-card space-y-3 p-4">
         <div className="flex flex-wrap items-center gap-2">
@@ -37,7 +41,7 @@ export function TurnCard({ turn, isStreaming, streamingFeedback }: TurnCardProps
           <span className="border-2 border-border bg-bg px-1.5 py-0.5 font-mono text-[11px] text-muted">
             Level {turn.card.difficulty}
           </span>
-          <span className="ml-auto font-mono text-[11px] text-muted">Turn {turn.turnNo}</span>
+          <span className="ml-auto font-mono text-[11px] text-muted">{turnLabel}</span>
         </div>
         <p className="m-0 font-sans text-sm leading-relaxed text-fg sm:text-[15px]">
           {turn.card.question}
@@ -63,7 +67,7 @@ export function TurnCard({ turn, isStreaming, streamingFeedback }: TurnCardProps
           <span className="font-sans text-[11px] font-semibold uppercase tracking-wider text-muted">
             Evaluation
           </span>
-          {turn.score !== undefined ? (
+          {!turn.guardBlocked && turn.score !== undefined ? (
             <Badge tone={turn.score >= 70 ? 'accent' : turn.score >= 40 ? 'warn' : 'danger'}>
               Score {turn.score}%
             </Badge>
