@@ -2,11 +2,13 @@ import type { Interceptor } from '@connectrpc/connect';
 import { createGrpcWebTransport } from '@connectrpc/connect-web';
 import type { TokenStore } from '../tokenStore';
 
-/** Adds `Authorization: Bearer <access token>` when a token is held. */
+/** Adds `Authorization: Bearer <access token>` when a token is held and not already set. */
 export function authInterceptor(tokens: TokenStore): Interceptor {
   return (next) => (req) => {
-    const token = tokens.get()?.accessToken;
-    if (token) req.header.set('Authorization', `Bearer ${token}`);
+    if (!req.header.has('Authorization')) {
+      const token = tokens.get()?.accessToken;
+      if (token) req.header.set('Authorization', `Bearer ${token}`);
+    }
     return next(req);
   };
 }

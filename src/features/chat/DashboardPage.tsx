@@ -6,12 +6,13 @@ import { useAuth } from '../../auth';
 import { Badge, Button } from '../../ui';
 import { CandidateLayout } from './CandidateLayout';
 import { OnboardingGuide, type OnboardingStep } from './OnboardingGuide';
+import { useAllSessions } from './useAllSessions';
 
 const DASHBOARD_GUIDE_STEPS: OnboardingStep[] = [
   {
     title: 'Tải CV & dán mô tả công việc (JD)',
     description:
-      'Vào CV Studio để tải CV (.txt/.md) và dán JD mục tiêu. Hệ thống chỉ gợi ý viết lại dựa trên kinh nghiệm thật của bạn.',
+      'Vào CV Studio để tải CV (.pdf, .docx, .txt, .md) và dán JD mục tiêu. Hệ thống chỉ gợi ý viết lại dựa trên kinh nghiệm thật của bạn.',
   },
   {
     title: 'Chọn chế độ phỏng vấn phù hợp',
@@ -41,13 +42,7 @@ export function DashboardPage() {
     enabled: status === 'authenticated' && Boolean(user?.id),
   });
 
-  const { data: sessionsPage } = useQuery({
-    queryKey: ['interview', 'sessions', user?.id],
-    queryFn: ({ signal }) => api.interview.listSessions(undefined, { signal }),
-    enabled: status === 'authenticated' && Boolean(user?.id),
-  });
-
-  const sessions = sessionsPage?.items ?? [];
+  const { data: sessions = [] } = useAllSessions();
   const completedCount = sessions.filter((s) => s.status === 'COMPLETED').length;
   const hasCv = Boolean(cvProfile);
   const hasSession = sessions.length > 0;

@@ -34,7 +34,13 @@ export function createGrpcAuth(transport: Transport, now: () => number = Date.no
 
     logout: (t, opts) =>
       call(async () => {
-        await client.logout({ refreshToken: t.refreshToken }, { signal: opts?.signal });
+        await client.logout(
+          { refreshToken: t.refreshToken },
+          {
+            signal: opts?.signal,
+            headers: t.accessToken ? { Authorization: `Bearer ${t.accessToken}` } : undefined,
+          },
+        );
       }),
 
     getMe: (opts) =>
