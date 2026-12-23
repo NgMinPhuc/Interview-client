@@ -437,3 +437,39 @@ describe('createGrpcInterview guard-blocked turns (J6b)', () => {
     expect(secondNext?.type === 'next' && secondNext.score).toBeUndefined();
   });
 });
+
+describe('createGrpcCv uploadCv error mapping (B1b)', () => {
+  it('maps InvalidArgument to actionable file-check message without raw server text', async () => {
+    const transport: Transport = {
+      unary: async () => {
+        throw new ConnectError('Error', Code.InvalidArgument);
+      },
+      stream: async () => {
+        throw new Error('Unexpected stream RPC');
+      },
+    };
+    const cv = createGrpcCv(transport);
+
+    await expect(cv.uploadCv({ text: 'bad cv' })).rejects.toMatchObject({
+      code: 'INVALID_ARGUMENT',
+      message: expect.stringContaining('Không thể đọc tệp CV'),
+    });
+  });
+
+  it('maps temporary server failures to retry message without raw server text', async () => {
+    const transport: Transport = {
+      unary: async () => {
+        throw new ConnectError('Error', Code.Unavailable);
+      },
+      stream: async () => {
+        throw new Error('Unexpected stream RPC');
+      },
+    };
+    const cv = createGrpcCv(transport);
+
+    await expect(cv.uploadCv({ text: 'my cv' })).rejects.toMatchObject({
+      code: 'UNAVAILABLE',
+      message: expect.stringContaining('lỗi tạm thời'),
+    });
+  });
+});
