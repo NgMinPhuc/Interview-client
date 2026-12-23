@@ -14,6 +14,7 @@ export type ChatPhase = 'idle' | 'loading' | 'submitting' | 'streaming';
 export interface ChatState {
   session: Session | null;
   turns: ChatTurn[];
+  priorCountedTurns: number;
   currentCard: Card | null;
   stateVersion: number;
   phase: ChatPhase;
@@ -26,6 +27,7 @@ export interface ChatState {
 export const INITIAL_CHAT_STATE: ChatState = {
   session: null,
   turns: [],
+  priorCountedTurns: 0,
   currentCard: null,
   stateVersion: 0,
   phase: 'idle',
@@ -65,9 +67,11 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
 
     case 'LOAD_SUCCESS': {
       const { detail, report = null } = action;
+      const turns = detail.turns.filter((t) => t.status !== 'ASKED');
       return {
         session: detail.session,
-        turns: detail.turns.filter((t) => t.status !== 'ASKED'),
+        turns,
+        priorCountedTurns: turns.length === 0 ? detail.session.turnsAsked : 0,
         currentCard: detail.currentCard ?? null,
         stateVersion: detail.session.stateVersion,
         phase: 'idle',
@@ -82,6 +86,7 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
       return {
         session: action.session,
         turns: [],
+        priorCountedTurns: 0,
         currentCard: action.firstCard,
         stateVersion: action.session.stateVersion,
         phase: 'idle',
@@ -101,7 +106,7 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
     case 'STREAM_START': {
       const lastCountedTurnNo = state.turns.reduce(
         (max, t) => (t.attempt !== undefined ? max : Math.max(max, t.turnNo)),
-        0,
+        state.priorCountedTurns,
       );
       const turnNo = lastCountedTurnNo + 1;
       const nextTurns: ChatTurn[] = !state.currentCard

@@ -37,7 +37,7 @@ const NUGGET_TAG: Partial<Record<NuggetLabel, string>> = {
   [NuggetLabel.PARTIAL]: 'PARTIAL',
   [NuggetLabel.MISSING]: 'MISSING',
   [NuggetLabel.CONTRADICTED]: 'CONTRADICTED',
-  [NuggetLabel.OUT_OF_EVIDENCE]: 'OUT_OF_EVIDENCE',
+  [NuggetLabel.OUT_OF_EVIDENCE]: 'NOT IN SOURCES',
 };
 
 const GUARD_NOTICE: Partial<Record<GuardVerdict, string>> = {
@@ -77,7 +77,8 @@ export function createGrpcInterview(transport: Transport): InterviewApi {
 
   const openingCards = new Map<string, Card>();
   const pendingTurnEvents = new Map<string, { res: SubmitAnswerResponse; turnNo: number }>();
-  const turnCounters = new Map<string, number>();
+  const sendCounters = new Map<string, number>();
+  const countedTurns = new Map<string, number>();
 
   function firstLineOf(text: string | undefined): string {
     return (
@@ -115,10 +116,8 @@ export function createGrpcInterview(transport: Transport): InterviewApi {
     if (input.mode === 'PERSONALIZED') {
       throw new ApiError('INVALID_ARGUMENT', 'Chế độ PERSONALIZED cần có CV.');
     }
-    const fallbackText =
-      input.mode === 'TOPIC' && input.topic?.trim() ? input.topic.trim() : 'No CV provided';
     const up = await cvClient.uploadCv(
-      { format: CvFileFormat.TEXT, rawText: fallbackText, label: AUTO_PROFILE_LABEL },
+      { format: CvFileFormat.TEXT, rawText: 'No CV provided', label: AUTO_PROFILE_LABEL },
       { signal },
     );
     return up.cvId;
@@ -144,9 +143,10 @@ export function createGrpcInterview(transport: Transport): InterviewApi {
       call(async () => {
         const signal = opts?.signal;
         const [cvId, jdId] = await Promise.all([ensureCvId(input, signal), ensureJdId(input, signal)]);
+        const maxTurns = input.maxTurns && input.maxTurns > 0 ? input.maxTurns : 0;
         let res;
         try {
-          res = await client.startSession({ cvId, jdId }, { signal });
+          res = await client.startSession({ cvId, jdId, turnLimit: maxTurns }, { signal });
         } catch (err) {
           const connectErr = ConnectError.from(err);
           if (connectErr.code === Code.FailedPrecondition) {
@@ -160,13 +160,13 @@ export function createGrpcInterview(transport: Transport): InterviewApi {
         }
         const firstCard = res.firstQuestion ? toCard(res.firstQuestion) : undefined;
         if (firstCard) openingCards.set(res.sessionId, firstCard);
-        turnCounters.set(res.sessionId, 0);
+        sendCounters.set(res.sessionId, 0);
+        countedTurns.set(res.sessionId, 0);
         const now = new Date().toISOString();
         const title =
           input.mode === 'TOPIC'
             ? input.topic?.trim() || fallbackSessionTitle(now)
             : firstLineOf(input.jobDescription) || fallbackSessionTitle(now);
-        const maxTurns = input.maxTurns && input.maxTurns > 0 ? input.maxTurns : 0;
         writeSessionMeta(res.sessionId, { mode: input.mode, title });
         if (maxTurns > 0) writeSessionMaxTurns(res.sessionId, maxTurns);
         return {
@@ -188,7 +188,8 @@ export function createGrpcInterview(transport: Transport): InterviewApi {
         const id = res.sessionId || sessionId;
         const startedAt = timestampToIso(res.startedAt);
         const meta = readSessionMeta(id);
-        turnCounters.set(id, Math.max(turnCounters.get(id) ?? 0, res.turnCount));
+        sendCounters.set(id, Math.max(sendCounters.get(id) ?? 0, res.turnCount));
+        countedTurns.set(id, res.turnCount);
         const session: Session = {
           id,
           mode: meta?.mode,
@@ -215,8 +216,12 @@ export function createGrpcInterview(transport: Transport): InterviewApi {
           { sessionId: input.sessionId, answerText: input.answer, requestId },
           { signal: opts?.signal },
         );
-        const turnNo = (turnCounters.get(input.sessionId) ?? 0) + 1;
-        turnCounters.set(input.sessionId, turnNo);
+        const turnNo = (sendCounters.get(input.sessionId) ?? 0) + 1;
+        sendCounters.set(input.sessionId, turnNo);
+        const repeat = res.nextQuestion?.policyAction === PolicyAction.REPEAT;
+        if (!repeat) {
+          countedTurns.set(input.sessionId, (countedTurns.get(input.sessionId) ?? 0) + 1);
+        }
         pendingTurnEvents.set(`${input.sessionId}:${turnNo}`, { res, turnNo });
         return { turnNo };
       }),
@@ -267,7 +272,7 @@ export function createGrpcInterview(transport: Transport): InterviewApi {
           status: 'COMPLETED',
           title: meta?.title || fallbackSessionTitle(now),
           maxTurns: readSessionMaxTurns(sessionId),
-          turnsAsked: turnCounters.get(sessionId) ?? 0,
+          turnsAsked: countedTurns.get(sessionId) ?? 0,
           stateVersion: 0,
           createdAt: now,
         };
@@ -279,7 +284,8 @@ export function createGrpcInterview(transport: Transport): InterviewApi {
         const id = res.sessionId || sessionId;
         const startedAt = timestampToIso(res.startedAt);
         const meta = readSessionMeta(id);
-        turnCounters.set(id, Math.max(turnCounters.get(id) ?? 0, res.turnCount));
+        sendCounters.set(id, Math.max(sendCounters.get(id) ?? 0, res.turnCount));
+        countedTurns.set(id, res.turnCount);
         const session: Session = {
           id,
           mode: meta?.mode,

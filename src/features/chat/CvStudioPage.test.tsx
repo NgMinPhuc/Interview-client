@@ -33,11 +33,14 @@ describe('CvStudioPage helpers (B11c, B11d)', () => {
     expect(cleaned).toContain('<script>alert(1)</script>');
   });
 
-  it('B11d: keeps identifiers and arithmetic, strips emphasis around words', () => {
+  it('B11d: keeps identifiers and arithmetic, strips emphasis and unclosed bold markers', () => {
     expect(stripBasicMarkdown('call get_user_name and __init__ with a * b * c')).toBe(
       'call get_user_name and __init__ with a * b * c',
     );
     expect(stripBasicMarkdown('an *important* and _useful_ note')).toBe('an important and useful note');
+    expect(stripBasicMarkdown('  ### Experience\n**June 2026\nBuilt **core** API**')).toBe(
+      'Experience\nJune 2026\nBuilt core API',
+    );
   });
 });
 
@@ -58,6 +61,8 @@ describe('CvStudioPage display fixes (B10, B11a, B11b, B11c, B11d)', () => {
     const skillEl = await screen.findByText('android_development');
     expect(skillEl).toBeInTheDocument();
     expect(skillEl.className).not.toContain('truncate');
+    expect(skillEl.className).not.toContain('[overflow-wrap:anywhere]');
+    expect(skillEl.className).toContain('break-words');
     expect(screen.getByText('machine_learning_systems')).toBeInTheDocument();
   });
 
@@ -142,5 +147,96 @@ describe('CvStudioPage display fixes (B10, B11a, B11b, B11c, B11d)', () => {
 
     fireEvent.click(showMoreBtn);
     expect(screen.getByRole('button', { name: 'Show less' })).toBeInTheDocument();
+  });
+
+  it('N8: omits PASS badge on STUDY_RECOMMENDATION cards while showing it on REWRITE cards', async () => {
+    const studyCard: CvSuggestion = {
+      skillId: 'kubernetes',
+      kind: 'STUDY_RECOMMENDATION',
+      section: 'skills',
+      original: 'Used Docker locally.',
+      rewritten: '',
+      rationale: 'Learn Kubernetes deployments.',
+      sources: [],
+      verdict: 'PASS',
+    };
+    const rewriteCard: CvSuggestion = {
+      skillId: 'docker',
+      kind: 'REWRITE',
+      section: 'experience',
+      original: 'Used Docker.',
+      rewritten: 'Containerized services with Docker.',
+      rationale: 'Clarify production usage.',
+      sources: [],
+      verdict: 'PASS',
+    };
+
+    await renderCvStudio({
+      getProfile: async () => ({
+        id: 'cv-1',
+        skills: [{ skillId: 'docker', level: 'STRONG' }],
+        gaps: ['kubernetes'],
+        updatedAt: '2026-01-01T00:00:00.000Z',
+      }),
+      async *suggestImprovements() {
+        yield studyCard;
+        yield rewriteCard;
+      },
+    });
+
+    fireEvent.click(await screen.findByRole('button', { name: /Suggest improvements/i }));
+
+    expect(await screen.findByText('Study recommendation')).toBeInTheDocument();
+    const passBadges = screen.getAllByText('PASS');
+    expect(passBadges).toHaveLength(1);
+  });
+
+  it('B11/N8: strips raw markdown in passages and rewrites, preserves line breaks, and copies them', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText },
+      configurable: true,
+    });
+
+    const suggestion: CvSuggestion = {
+      skillId: 'python',
+      kind: 'REWRITE',
+      section: 'experience',
+      original: '### Backend\n- Built **API** service\n- Maintained get_user_name',
+      rewritten: '**June 2026\n- Built REST API\n- Maintained __init__ and a * b',
+      rationale: '### Note\nKeep **metrics** clear.',
+      sources: [],
+      verdict: 'PASS',
+    };
+
+    await renderCvStudio({
+      getProfile: async () => ({
+        id: 'cv-1',
+        skills: [{ skillId: 'python', level: 'STRONG' }],
+        gaps: [],
+        updatedAt: '2026-01-01T00:00:00.000Z',
+      }),
+      async *suggestImprovements() {
+        yield suggestion;
+      },
+    });
+
+    fireEvent.click(await screen.findByRole('button', { name: /Suggest improvements/i }));
+
+    const originalEl = await screen.findByText(/Built API service/);
+    expect(originalEl.className).toContain('whitespace-pre-wrap');
+    expect(originalEl.textContent).toBe('Backend\n• Built API service\n• Maintained get_user_name');
+
+    const rewrittenEl = screen.getByText(/Built REST API/);
+    expect(rewrittenEl.className).toContain('whitespace-pre-wrap');
+    expect(rewrittenEl.textContent).toBe('June 2026\n• Built REST API\n• Maintained __init__ and a * b');
+
+    expect(screen.queryByText(/###/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/\*\*/)).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Copy rewrite/i }));
+    await waitFor(() => {
+      expect(writeText).toHaveBeenCalledWith('June 2026\n• Built REST API\n• Maintained __init__ and a * b');
+    });
   });
 });

@@ -281,7 +281,12 @@ function InterviewWorkspace() {
                 ? hydratedDetail.session.turnsAsked
                 : state.session.turnsAsked + (isRepeat ? 0 : 1);
 
-          if (event.action === 'stop') {
+          const serverCompleted =
+            event.action === 'stop' ||
+            !event.card ||
+            hydratedDetail?.session.status === 'COMPLETED';
+
+          if (serverCompleted) {
             void loadReport(sessionId, controller.signal);
           } else if (maxTurns > 0 && gradedTurns >= maxTurns) {
             try {

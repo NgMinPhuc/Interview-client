@@ -159,9 +159,11 @@ function SuggestionDiffCard({ suggestion }: { suggestion: CvSuggestion }) {
 
   const isStudyCard =
     suggestion.kind === 'STUDY_RECOMMENDATION' || !suggestion.rewritten.trim();
-  const displayOriginal = formatRedactedTokens(suggestion.original);
-  const displayRewritten = formatRedactedTokens(suggestion.rewritten);
-  const displayRationale = suggestion.rationale ? formatRedactedTokens(suggestion.rationale) : '';
+  const displayOriginal = stripBasicMarkdown(formatRedactedTokens(suggestion.original));
+  const displayRewritten = stripBasicMarkdown(formatRedactedTokens(suggestion.rewritten));
+  const displayRationale = suggestion.rationale
+    ? stripBasicMarkdown(formatRedactedTokens(suggestion.rationale))
+    : '';
 
   const handleCopy = async () => {
     const ok = await copyTextToClipboard(displayRewritten);
@@ -183,10 +185,13 @@ function SuggestionDiffCard({ suggestion }: { suggestion: CvSuggestion }) {
           {!isStudyCard && suggestion.skillId ? (
             <Badge tone="neutral">{suggestion.skillId}</Badge>
           ) : null}
-          {isStudyCard ? <Badge tone="warn">Study recommendation</Badge> : null}
-          <Badge tone={suggestion.verdict === 'PASS' ? 'accent' : 'warn'}>
-            {suggestion.verdict}
-          </Badge>
+          {isStudyCard ? (
+            <Badge tone="warn">Study recommendation</Badge>
+          ) : (
+            <Badge tone={suggestion.verdict === 'PASS' ? 'accent' : 'warn'}>
+              {suggestion.verdict}
+            </Badge>
+          )}
         </div>
         {!isStudyCard ? (
           <Button
@@ -201,7 +206,7 @@ function SuggestionDiffCard({ suggestion }: { suggestion: CvSuggestion }) {
       </header>
 
       {displayRationale ? (
-        <p className="m-0 break-words [overflow-wrap:anywhere] font-sans text-xs leading-relaxed text-fg/90">
+        <p className="m-0 whitespace-pre-wrap break-words [overflow-wrap:anywhere] font-sans text-xs leading-relaxed text-fg/90">
           {displayRationale}
         </p>
       ) : null}
@@ -212,7 +217,7 @@ function SuggestionDiffCard({ suggestion }: { suggestion: CvSuggestion }) {
             <p className="m-0 font-sans text-[11px] font-semibold uppercase tracking-wider text-muted">
               Related CV excerpt
             </p>
-            <p className="m-0 mt-2 break-words [overflow-wrap:anywhere] font-sans text-xs leading-relaxed text-fg/85">
+            <p className="m-0 mt-2 whitespace-pre-wrap break-words [overflow-wrap:anywhere] font-sans text-xs leading-relaxed text-fg/85">
               {displayOriginal}
             </p>
           </div>
@@ -223,7 +228,7 @@ function SuggestionDiffCard({ suggestion }: { suggestion: CvSuggestion }) {
             <p className="m-0 font-sans text-[11px] font-semibold uppercase tracking-wider text-danger">
               Original (Before)
             </p>
-            <p className="m-0 mt-2 break-words [overflow-wrap:anywhere] font-sans text-xs leading-relaxed text-fg/85">
+            <p className="m-0 mt-2 whitespace-pre-wrap break-words [overflow-wrap:anywhere] font-sans text-xs leading-relaxed text-fg/85">
               {displayOriginal}
             </p>
           </div>
@@ -232,7 +237,7 @@ function SuggestionDiffCard({ suggestion }: { suggestion: CvSuggestion }) {
             <p className="m-0 font-sans text-[11px] font-semibold uppercase tracking-wider text-green">
               Suggested Rewrite (After)
             </p>
-            <p className="m-0 mt-2 break-words [overflow-wrap:anywhere] font-sans text-xs leading-relaxed text-fg">
+            <p className="m-0 mt-2 whitespace-pre-wrap break-words [overflow-wrap:anywhere] font-sans text-xs leading-relaxed text-fg">
               {displayRewritten}
             </p>
           </div>
@@ -611,9 +616,9 @@ export function CvStudioPage() {
                     {profile.skills.map((s) => (
                       <div
                         key={s.skillId}
-                        className={`flex min-w-0 items-start justify-between gap-2 border-2 px-3 py-2.5 ${SKILL_CARD_STYLE[s.level]}`}
+                        className={`flex min-w-0 flex-wrap items-start justify-between gap-2 border-2 px-3 py-2.5 ${SKILL_CARD_STYLE[s.level]}`}
                       >
-                        <span className="min-w-0 break-words [overflow-wrap:anywhere] font-mono text-xs font-medium text-fg">
+                        <span className="min-w-0 break-words font-mono text-xs font-medium text-fg">
                           {s.skillId}
                         </span>
                         <Badge tone={SKILL_BADGE_TONE[s.level]}>{s.level}</Badge>
@@ -645,7 +650,7 @@ export function CvStudioPage() {
                           aria-hidden="true"
                           className="inline-block h-2 w-2 shrink-0 bg-warn"
                         />
-                        <span className="min-w-0 break-words [overflow-wrap:anywhere] font-mono text-xs">{gap}</span>
+                        <span className="min-w-0 break-words font-mono text-xs">{gap}</span>
                       </li>
                     ))}
                   </ul>
