@@ -209,6 +209,15 @@ export function createGrpcCv(transport: Transport): CvApi {
         return { deletedCount, failedIds, errorMessage };
       }),
 
+    listSuggestions: (input, opts) =>
+      call(async () => {
+        const res = await client.listSuggestions(
+          { cvId: input.cvId, jdId: input.jdId },
+          { signal: opts?.signal },
+        );
+        return res.suggestions.map(toCvSuggestion);
+      }),
+
     async *suggestImprovements(input, opts): AsyncIterable<CvSuggestion> {
       try {
         const signal = opts?.signal;

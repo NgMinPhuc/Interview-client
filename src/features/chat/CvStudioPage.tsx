@@ -295,6 +295,25 @@ export function CvStudioPage() {
     };
   }, []);
 
+  // A reload loses the page state, not the saved run: show it again unless a newer run took over.
+  const savedCvId = profile?.id;
+  const savedJdId = profile?.activeJd?.id;
+  useEffect(() => {
+    if (!savedCvId || !savedJdId) return;
+    const seq = suggestSeqRef.current;
+    const controller = new AbortController();
+    api.cv
+      .listSuggestions({ cvId: savedCvId, jdId: savedJdId }, { signal: controller.signal })
+      .then((saved) => {
+        if (controller.signal.aborted || suggestSeqRef.current !== seq) return;
+        if (saved.length > 0) setSuggestions(saved);
+      })
+      .catch(() => {
+        // Non-fatal: the user can still ask for new suggestions.
+      });
+    return () => controller.abort();
+  }, [api, savedCvId, savedJdId]);
+
   const handleFileChange = async (e: ChangeEvent<HTMLInputElement>) => {
     const readSeq = ++fileReadSeqRef.current;
     cancelPendingSuggestions();

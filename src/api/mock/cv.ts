@@ -48,6 +48,13 @@ export function createMockCv(db: MockDb): CvApi {
 
   const profiles = new Map<string, CvProfile>();
   const lastJds = new Map<string, { id: string; title: string }>();
+  /** Keyed by `userId:jdId`; cleared when the CV changes. */
+  const savedSuggestions = new Map<string, CvSuggestion[]>();
+  const clearSavedSuggestions = (userId: string) => {
+    for (const key of savedSuggestions.keys()) {
+      if (key.startsWith(`${userId}:`)) savedSuggestions.delete(key);
+    }
+  };
 
   return {
     async uploadCv(input, opts) {
@@ -57,6 +64,7 @@ export function createMockCv(db: MockDb): CvApi {
       if (!text.trim()) throw new ApiError('INVALID_ARGUMENT', 'Nội dung CV đang trống.');
       if (text.length > MAX_CV_CHARS) throw new ApiError('INVALID_ARGUMENT', 'The CV is too long (max 50,000 characters).');
       db.cvText.set(user.id, text);
+      clearSavedSuggestions(user.id);
       const activeJd = lastJds.get(user.id);
       const profile: CvProfile = {
         ...profileFor(user.id, text),
@@ -94,9 +102,14 @@ export function createMockCv(db: MockDb): CvApi {
       const hadCv = profiles.has(user.id) || db.cvText.has(user.id);
       profiles.delete(user.id);
       db.cvText.delete(user.id);
+      clearSavedSuggestions(user.id);
       return { deletedCount: hadCv ? 1 : 0, failedIds: [] };
     },
-    async *suggestImprovements(_input, opts) {
+    async listSuggestions(input, opts) {
+      await wait(runtime.latencyMs, opts?.signal);
+      return savedSuggestions.get(`${currentUser(db).id}:${input.jdId}`) ?? [];
+    },
+    async *suggestImprovements(input, opts) {
       await wait(runtime.latencyMs, opts?.signal);
       const user = currentUser(db);
       if (!db.cvText.has(user.id)) throw new ApiError('NOT_FOUND', 'Upload a CV first.');
@@ -104,6 +117,8 @@ export function createMockCv(db: MockDb): CvApi {
         await wait(runtime.latencyMs, opts?.signal);
         yield suggestion;
       }
+      const jdId = input.jdId ?? lastJds.get(user.id)?.id;
+      if (jdId) savedSuggestions.set(`${user.id}:${jdId}`, SUGGESTIONS);
     },
   };
 }
