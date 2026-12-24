@@ -195,7 +195,7 @@ describe('createGrpcCv (C17)', () => {
     await expect(consume()).rejects.toMatchObject({
       name: 'ApiError',
       code: 'INVALID_ARGUMENT',
-      message: 'Please paste a job description (JD) before requesting suggestions.',
+      message: 'Vui lòng dán mô tả công việc (JD) trước khi yêu cầu gợi ý.',
     });
     expect(suggestCalls).toBe(0);
   });
@@ -935,6 +935,40 @@ describe('createGrpcCv uploadCv error mapping (B1b)', () => {
     await expect(cv.uploadCv({ text: 'my cv' })).rejects.toMatchObject({
       code: 'UNAVAILABLE',
       message: expect.stringContaining('lỗi tạm thời'),
+    });
+  });
+
+  it('maps FailedPrecondition deleted-account error to deleted-account message instead of file-read message', async () => {
+    const transport: Transport = {
+      unary: async () => {
+        throw new ConnectError('User account has been deleted', Code.FailedPrecondition);
+      },
+      stream: async () => {
+        throw new Error('Unexpected stream RPC');
+      },
+    };
+    const cv = createGrpcCv(transport);
+
+    await expect(cv.uploadCv({ text: 'my cv' })).rejects.toMatchObject({
+      code: 'FAILED_PRECONDITION',
+      message: 'Tài khoản này đã bị xóa.',
+    });
+  });
+
+  it('keeps file-read message for other FailedPrecondition errors', async () => {
+    const transport: Transport = {
+      unary: async () => {
+        throw new ConnectError('Corrupt PDF stream', Code.FailedPrecondition);
+      },
+      stream: async () => {
+        throw new Error('Unexpected stream RPC');
+      },
+    };
+    const cv = createGrpcCv(transport);
+
+    await expect(cv.uploadCv({ text: 'bad pdf' })).rejects.toMatchObject({
+      code: 'INVALID_ARGUMENT',
+      message: expect.stringContaining('Không thể đọc tệp CV'),
     });
   });
 });
