@@ -10,15 +10,18 @@ import { nextPageToken, pageRequest, timestampToIso } from './mappers';
 export const AUTO_PROFILE_LABEL = 'auto-profile';
 export const TOPIC_JD_PREFIX = 'Topic: ';
 const LIST_PAGE_SIZE = 20;
-const MISSING_JD_MESSAGE = 'Please paste a job description (JD) before requesting suggestions.';
+const MISSING_JD_MESSAGE = 'Vui lòng dán mô tả công việc (JD) trước khi yêu cầu gợi ý.';
 const INCOMPLETE_STREAM_MESSAGE =
-  'The suggestion stream ended before completing. Results above may be incomplete — try again.';
+  'Luồng gợi ý kết thúc trước khi hoàn tất. Kết quả ở trên có thể chưa đầy đủ — vui lòng thử lại.';
 const SUGGEST_ABORTED_MESSAGE =
-  'Suggestions are already being prepared. Please wait for the current run to finish.';
+  'Hệ thống đang tạo gợi ý. Vui lòng chờ lượt hiện tại hoàn tất.';
 
 function mapUploadCvError(err: unknown): ApiError {
   if (err instanceof ApiError) return err;
   const connectErr = ConnectError.from(err);
+  if (/account has been deleted/i.test(connectErr.rawMessage.trim())) {
+    return toApiError(connectErr);
+  }
   switch (connectErr.code) {
     case Code.InvalidArgument:
     case Code.FailedPrecondition:
@@ -152,7 +155,7 @@ export function createGrpcCv(transport: Transport): CvApi {
             const latest = await resolveLatestJd(signal);
             activeJd = {
               id: opts.jdId,
-              title: latest && latest.id === opts.jdId ? latest.title : 'Saved Job Description',
+              title: latest && latest.id === opts.jdId ? latest.title : 'JD đã lưu',
             };
           }
         } else {
