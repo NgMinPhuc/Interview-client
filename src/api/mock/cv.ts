@@ -54,7 +54,7 @@ export function createMockCv(db: MockDb): CvApi {
       await wait(runtime.latencyMs, opts?.signal);
       const user = currentUser(db);
       const text = 'text' in input ? input.text : await input.file.text();
-      if (!text.trim()) throw new ApiError('INVALID_ARGUMENT', 'The CV is empty. Paste text or choose another file.');
+      if (!text.trim()) throw new ApiError('INVALID_ARGUMENT', 'Nội dung CV đang trống.');
       if (text.length > MAX_CV_CHARS) throw new ApiError('INVALID_ARGUMENT', 'The CV is too long (max 50,000 characters).');
       db.cvText.set(user.id, text);
       const activeJd = lastJds.get(user.id);

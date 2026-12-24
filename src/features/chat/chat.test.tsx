@@ -143,7 +143,7 @@ describe('ChatPage', () => {
 
     const badTypeFile = new File(['pngdata'], 'photo.png', { type: 'image/png' });
     await user.upload(fileInput, badTypeFile);
-    expect(await screen.findByText(/Unsupported file type/i)).toBeInTheDocument();
+    expect(await screen.findByText(/Loại tệp không được hỗ trợ/i)).toBeInTheDocument();
     expect(screen.queryByText(/Selected: photo\.png/)).not.toBeInTheDocument();
 
     const pdfFile = new File(['%PDF-1.4'], 'resume.pdf', { type: 'application/pdf' });
@@ -192,7 +192,7 @@ describe('ChatPage', () => {
 
     // Empty update shows validation error while preserving extracted skill matrix
     await user.click(screen.getByRole('button', { name: 'Save CV' }));
-    expect(await screen.findByText(/The CV is empty/i)).toBeInTheDocument();
+    expect(await screen.findByText(/Nội dung CV đang trống./i)).toBeInTheDocument();
     expect(within(skillMatrix).getByText('go.concurrency')).toBeInTheDocument();
 
     // Stream side-by-side diff rewrite suggestions

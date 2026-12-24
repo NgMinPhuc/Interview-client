@@ -48,23 +48,23 @@ export function validateCvFile(file: File): string | null {
   const isBinary = isBinaryCvFile(file);
   const isText = TEXT_CV_EXTENSIONS.some((ext) => lowerName.endsWith(ext));
   if (!isBinary && !isText) {
-    return 'Unsupported file type. Choose a .pdf, .docx, .txt, .md, or .text file.';
+    return 'Loại tệp không được hỗ trợ. Hãy chọn tệp .pdf, .docx, .txt, .md hoặc .text.';
   }
   const mime = file.type.toLowerCase();
   if (isBinary) {
     if (!ALLOWED_BINARY_MIME_TYPES.has(mime)) {
-      return 'Unsupported file type. Choose a .pdf, .docx, .txt, .md, or .text file.';
+      return 'Loại tệp không được hỗ trợ. Hãy chọn tệp .pdf, .docx, .txt, .md hoặc .text.';
     }
     if (file.size > MAX_BINARY_CV_FILE_BYTES) {
-      return 'CV file is too large (max 5 MB for PDF/DOCX).';
+      return 'Tệp CV quá lớn (tối đa 5 MB cho PDF/DOCX).';
     }
     return null;
   }
   if (!ALLOWED_TEXT_MIME_TYPES.has(mime)) {
-    return 'Unsupported file type. Choose a .pdf, .docx, .txt, .md, or .text file.';
+    return 'Loại tệp không được hỗ trợ. Hãy chọn tệp .pdf, .docx, .txt, .md hoặc .text.';
   }
   if (file.size > MAX_BINARY_CV_FILE_BYTES) {
-    return 'CV file is too large (max 5 MB).';
+    return 'Tệp CV quá lớn (tối đa 5 MB).';
   }
   return null;
 }
