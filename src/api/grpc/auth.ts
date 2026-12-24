@@ -1,8 +1,8 @@
-import { createClient, type Client, type Transport } from '@connectrpc/connect';
+import { ConnectError, createClient, type Client, type Transport } from '@connectrpc/connect';
 import { IdentityService } from '../../gen/identity/identity_pb';
 import { ApiError } from '../errors';
 import type { AuthApi } from '../ports';
-import { call } from './errors';
+import { call, isCredentialRejection } from './errors';
 import { toTokens, toUser } from './mappers';
 
 const EMPTY_RESPONSE = 'Server returned an empty response.';
@@ -59,7 +59,14 @@ export function createGrpcAuth(transport: Transport, now: () => number = Date.no
 
     deleteAccount: (password, opts) =>
       call(async () => {
-        await client.deleteAccount({ password }, { signal: opts?.signal });
+        try {
+          await client.deleteAccount({ password }, { signal: opts?.signal });
+        } catch (err) {
+          if (isCredentialRejection(ConnectError.from(err))) {
+            throw new ApiError('UNAUTHENTICATED', 'Mật khẩu không đúng.');
+          }
+          throw err;
+        }
       }),
   };
 }

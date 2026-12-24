@@ -316,7 +316,7 @@ describe('CvStudioPage display fixes (B10, B11a, B11b, B11c, B11d)', () => {
 
     expect(await screen.findByLabelText(/Target Job Description \(required for suggestions\)/i)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Suggest improvements/i }));
-    expect(await screen.findByText(/Please paste a job description/i)).toBeInTheDocument();
+    expect(await screen.findByText(/chưa có mô tả công việc \(JD\)/i)).toBeInTheDocument();
     expect(suggestSpy).not.toHaveBeenCalled();
   });
 
@@ -428,5 +428,119 @@ describe('CvStudioPage display fixes (B10, B11a, B11b, B11c, B11d)', () => {
     expect(cleaned).not.toContain('**workloads**');
     expect(cleaned).toContain('  - name: app');
     expect(cleaned).toContain('    image: **keep**');
+  });
+
+  it('B3: rejects pasted CV text over 50,000 characters with exact count and limit without calling uploadCv', async () => {
+    const uploadSpy = vi.fn();
+    await renderCvStudio({
+      getProfile: async () => null,
+      uploadCv: uploadSpy,
+    });
+
+    const overLimit = 'a'.repeat(50_005);
+    fireEvent.change(await screen.findByLabelText(/Upload CV/i), { target: { value: overLimit } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save CV' }));
+
+    expect(await screen.findByText(/50\.005 ký tự.*50\.000 ký tự/)).toBeInTheDocument();
+    expect(uploadSpy).not.toHaveBeenCalled();
+  });
+
+  it('B3: rejects .txt file over 50,000 characters with exact count and limit', async () => {
+    const uploadSpy = vi.fn();
+    await renderCvStudio({
+      getProfile: async () => null,
+      uploadCv: uploadSpy,
+    });
+
+    const input = await screen.findByLabelText(/CV file/i);
+    const bigText = 'x'.repeat(50_123);
+    const file = new File([bigText], 'resume.txt', { type: 'text/plain' });
+    Object.defineProperty(file, 'text', { value: async () => bigText });
+    fireEvent.change(input, { target: { files: [file] } });
+
+    expect(await screen.findByText(/50\.123 ký tự.*50\.000 ký tự/)).toBeInTheDocument();
+    expect(uploadSpy).not.toHaveBeenCalled();
+  });
+
+  it('B12: blocks Suggest without saved CV in Vietnamese and clears message once CV is saved', async () => {
+    const suggestSpy = vi.fn();
+    const createJdSpy = vi.fn();
+    await renderCvStudio({
+      getProfile: async () => null,
+      createJd: createJdSpy,
+      suggestImprovements: suggestSpy,
+      uploadCv: async () => ({
+        id: 'cv-new',
+        skills: [{ skillId: 'go', level: 'STRONG' }],
+        gaps: [],
+        updatedAt: '2026-01-01T00:00:00.000Z',
+      }),
+    });
+
+    fireEvent.change(await screen.findByLabelText(/Target Job Description/i), {
+      target: { value: 'Senior Go Engineer' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Suggest improvements/i }));
+
+    expect(await screen.findByText(/Bạn chưa lưu CV/i)).toBeInTheDocument();
+    expect(createJdSpy).not.toHaveBeenCalled();
+    expect(suggestSpy).not.toHaveBeenCalled();
+
+    fireEvent.change(screen.getByLabelText(/Upload CV/i), { target: { value: 'Go backend developer' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save CV' }));
+
+    await waitFor(() => {
+      expect(screen.queryByText(/Bạn chưa lưu CV/i)).not.toBeInTheDocument();
+    });
+  });
+
+  it('B19: changing JD while suggestions are streaming ignores late result and unlocks button', async () => {
+    let resolveStream!: () => void;
+    const streamGate = new Promise<void>((resolve) => {
+      resolveStream = resolve;
+    });
+
+    await renderCvStudio({
+      getProfile: async () => ({
+        id: 'cv-1',
+        skills: [{ skillId: 'go', level: 'STRONG' }],
+        gaps: [],
+        updatedAt: '2026-01-01T00:00:00.000Z',
+        activeJd: { id: 'jd-1', title: 'Old JD' },
+      }),
+      createJd: async () => ({ jdId: 'jd-old', title: 'Old JD' }),
+      async *suggestImprovements() {
+        await streamGate;
+        yield {
+          skillId: 'go',
+          kind: 'REWRITE',
+          section: 'Experience',
+          original: 'Old bullet',
+          rewritten: 'STALE_REWRITE_SHOULD_NOT_SHOW',
+          sources: [],
+          verdict: 'PASS',
+        };
+      },
+    });
+
+    await screen.findByText(/Using saved JD:/i);
+    const suggestBtn = screen.getByRole('button', { name: /Suggest improvements/i });
+    fireEvent.click(suggestBtn);
+
+    await waitFor(() => {
+      expect(suggestBtn).toBeDisabled();
+    });
+
+    fireEvent.change(screen.getByLabelText(/Target Job Description/i), {
+      target: { value: 'New Rust JD' },
+    });
+
+    await waitFor(() => {
+      expect(suggestBtn).not.toBeDisabled();
+    });
+
+    resolveStream();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(screen.queryByText('STALE_REWRITE_SHOULD_NOT_SHOW')).not.toBeInTheDocument();
   });
 });

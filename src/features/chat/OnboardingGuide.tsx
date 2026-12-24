@@ -97,11 +97,13 @@ export function OnboardingGuide({
         </div>
       </div>
 
-      <div className="mt-3 flex gap-1.5" aria-hidden="true">
+      <div className="mt-3 flex gap-1.5" role="group" aria-label="Các bước hướng dẫn">
         {steps.map((step, idx) => (
           <button
             key={step.title}
             type="button"
+            aria-label={`Chuyển đến bước ${idx + 1}/${steps.length}`}
+            aria-current={idx === activeStep ? 'step' : undefined}
             onClick={() => setActiveStep(idx)}
             className={`h-1.5 flex-1 cursor-pointer rounded-full transition-colors ${
               idx <= activeStep ? 'bg-accent' : 'bg-border'

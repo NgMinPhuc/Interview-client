@@ -18,6 +18,7 @@ import {
   fallbackSessionTitle,
   readSessionMaxTurns,
   readSessionMeta,
+  sessionMetaFromJdTitle,
   toAdminReport,
   toAdminSessionSummary,
   toCard,
@@ -42,11 +43,16 @@ const NUGGET_TAG: Partial<Record<NuggetLabel, string>> = {
 };
 
 const GUARD_NOTICE: Partial<Record<GuardVerdict, string>> = {
-  [GuardVerdict.TOO_SHORT]: 'Answer was too short to evaluate thoroughly.',
-  [GuardVerdict.TOO_LONG]: 'Answer exceeded the maximum length.',
+  [GuardVerdict.TOO_SHORT]: 'Câu trả lời quá ngắn để đánh giá đầy đủ. Vui lòng trình bày chi tiết hơn.',
+  [GuardVerdict.TOO_LONG]: 'Câu trả lời quá dài (giới hạn tối đa 800 từ). Vui lòng rút gọn rồi gửi lại.',
   [GuardVerdict.OFF_TOPIC]: 'Answer was off-topic for the current question.',
   [GuardVerdict.INJECTION]: 'Answer was flagged by the input safety guard.',
 };
+
+const TOO_SHORT_UNBROKEN_NOTICE =
+  'Không thể đọc câu trả lời vì có đoạn dài hơn 200 ký tự liền nhau không có dấu cách. Vui lòng tách từ bằng dấu cách và gửi lại.';
+
+const UNBROKEN_RUN_RE = /\S{201,}/;
 
 function isGuardBlocked(res: SubmitAnswerResponse): boolean {
   const verdict =
@@ -56,9 +62,16 @@ function isGuardBlocked(res: SubmitAnswerResponse): boolean {
   return verdict !== GuardVerdict.UNSPECIFIED && verdict !== GuardVerdict.PASS;
 }
 
-function formatTurnFeedback(res: SubmitAnswerResponse): string {
+function formatTurnFeedback(res: SubmitAnswerResponse, submittedAnswer = ''): string {
   const lines: string[] = [];
-  const guardMsg = GUARD_NOTICE[res.guardVerdict] ?? GUARD_NOTICE[res.grading?.guardVerdict ?? GuardVerdict.UNSPECIFIED];
+  const verdict =
+    res.guardVerdict !== GuardVerdict.UNSPECIFIED
+      ? res.guardVerdict
+      : (res.grading?.guardVerdict ?? GuardVerdict.UNSPECIFIED);
+  const guardMsg =
+    verdict === GuardVerdict.TOO_SHORT && UNBROKEN_RUN_RE.test(submittedAnswer)
+      ? TOO_SHORT_UNBROKEN_NOTICE
+      : GUARD_NOTICE[verdict];
   if (guardMsg) lines.push(guardMsg);
   const nuggets: NuggetEvidence[] = res.grading?.nuggets ?? [];
   for (const n of nuggets) {
@@ -77,9 +90,63 @@ export function createGrpcInterview(transport: Transport): InterviewApi {
   const cvClient: Client<typeof CvService> = createClient(CvService, transport);
 
   const openingCards = new Map<string, Card>();
-  const pendingTurnEvents = new Map<string, { res: SubmitAnswerResponse; turnNo: number }>();
+  const pendingTurnEvents = new Map<string, { res: SubmitAnswerResponse; turnNo: number; answer: string }>();
   const sendCounters = new Map<string, number>();
   const countedTurns = new Map<string, number>();
+  const serverMaxTurns = new Map<string, number>();
+
+  async function lookupMaxTurnsFromList(sessionId: string, signal?: AbortSignal): Promise<number> {
+    if (serverMaxTurns.has(sessionId)) return serverMaxTurns.get(sessionId) ?? 0;
+    try {
+      let cursor = '';
+      for (let page = 0; page < 5; page += 1) {
+        const res = await client.listSessions(
+          { page: pageRequest(DEFAULT_PAGE_SIZE, cursor) },
+          { signal },
+        );
+        for (const s of res.sessions) {
+          serverMaxTurns.set(s.sessionId, typeof s.maxTurns === 'number' && s.maxTurns > 0 ? s.maxTurns : 0);
+        }
+        if (serverMaxTurns.has(sessionId)) {
+          return serverMaxTurns.get(sessionId) ?? 0;
+        }
+        const next = nextPageToken(res.page);
+        if (!next) break;
+        cursor = next;
+      }
+    } catch {
+      // Tolerate list lookup failure.
+    }
+    serverMaxTurns.set(sessionId, 0);
+    return 0;
+  }
+
+  async function fetchAllJdTitles(signal?: AbortSignal): Promise<Map<string, string>> {
+    const titles = new Map<string, string>();
+    try {
+      let cursor = '';
+      for (;;) {
+        const res = await cvClient.listJds({ page: pageRequest(DEFAULT_PAGE_SIZE, cursor) }, { signal });
+        for (const jd of res.jds) {
+          if (jd.jdId && jd.title) {
+            titles.set(jd.jdId, jd.title);
+          }
+        }
+        const next = nextPageToken(res.page);
+        if (!next) break;
+        cursor = next;
+      }
+    } catch {
+      // Tolerate JD lookup failures; callers fall back to stored meta or local date title.
+    }
+    return titles;
+  }
+
+  async function resolveJdTitle(jdId: string | undefined, signal?: AbortSignal): Promise<string | undefined> {
+    if (!jdId) return undefined;
+    const titles = await fetchAllJdTitles(signal);
+    return titles.get(jdId);
+  }
 
   async function findLatestRealCvId(signal?: AbortSignal): Promise<string> {
     let cursor = '';
@@ -178,15 +245,18 @@ export function createGrpcInterview(transport: Transport): InterviewApi {
         const res = await client.getSession({ sessionId }, { signal: opts?.signal });
         const id = res.sessionId || sessionId;
         const startedAt = timestampToIso(res.startedAt);
+        const jdTitle = await resolveJdTitle(res.jdId, opts?.signal);
+        const serverMeta = sessionMetaFromJdTitle(jdTitle);
         const meta = readSessionMeta(id);
         sendCounters.set(id, Math.max(sendCounters.get(id) ?? 0, res.turnCount));
         countedTurns.set(id, res.turnCount);
+        const maxTurns = serverMaxTurns.get(id) || readSessionMaxTurns(id);
         const session: Session = {
           id,
-          mode: meta?.mode,
+          mode: serverMeta?.mode ?? meta?.mode,
           status: res.status === PbSessionStatus.COMPLETED ? 'COMPLETED' : 'IN_PROGRESS',
-          title: meta?.title || fallbackSessionTitle(startedAt),
-          maxTurns: readSessionMaxTurns(id),
+          title: serverMeta?.title || meta?.title || fallbackSessionTitle(startedAt),
+          maxTurns,
           turnsAsked: res.turnCount,
           stateVersion: res.turnCount + 1,
           createdAt: startedAt,
@@ -213,7 +283,7 @@ export function createGrpcInterview(transport: Transport): InterviewApi {
         if (!repeat) {
           countedTurns.set(input.sessionId, (countedTurns.get(input.sessionId) ?? 0) + 1);
         }
-        pendingTurnEvents.set(`${input.sessionId}:${turnNo}`, { res, turnNo });
+        pendingTurnEvents.set(`${input.sessionId}:${turnNo}`, { res, turnNo, answer: input.answer });
         return { turnNo };
       }),
 
@@ -222,8 +292,8 @@ export function createGrpcInterview(transport: Transport): InterviewApi {
       const entry = pendingTurnEvents.get(key);
       pendingTurnEvents.delete(key);
       if (!entry) return;
-      const { res, turnNo } = entry;
-      const feedback = formatTurnFeedback(res);
+      const { res, turnNo, answer } = entry;
+      const feedback = formatTurnFeedback(res, answer);
       if (feedback) {
         yield { type: 'feedback_delta', text: feedback };
       }
@@ -262,7 +332,7 @@ export function createGrpcInterview(transport: Transport): InterviewApi {
           mode: meta?.mode,
           status: 'COMPLETED',
           title: meta?.title || fallbackSessionTitle(now),
-          maxTurns: readSessionMaxTurns(sessionId),
+          maxTurns: serverMaxTurns.get(sessionId) || readSessionMaxTurns(sessionId),
           turnsAsked: countedTurns.get(sessionId) ?? 0,
           stateVersion: 0,
           createdAt: now,
@@ -274,15 +344,23 @@ export function createGrpcInterview(transport: Transport): InterviewApi {
         const res = await client.getSession({ sessionId }, { signal: opts?.signal });
         const id = res.sessionId || sessionId;
         const startedAt = timestampToIso(res.startedAt);
+        const jdTitle = await resolveJdTitle(res.jdId, opts?.signal);
+        const serverMeta = sessionMetaFromJdTitle(jdTitle);
         const meta = readSessionMeta(id);
         sendCounters.set(id, Math.max(sendCounters.get(id) ?? 0, res.turnCount));
         countedTurns.set(id, res.turnCount);
+        const storedMaxTurns = readSessionMaxTurns(id);
+        const maxTurns = serverMaxTurns.has(id)
+          ? (serverMaxTurns.get(id) || storedMaxTurns)
+          : storedMaxTurns > 0
+            ? storedMaxTurns
+            : await lookupMaxTurnsFromList(id, opts?.signal);
         const session: Session = {
           id,
-          mode: meta?.mode,
+          mode: serverMeta?.mode ?? meta?.mode,
           status: res.status === PbSessionStatus.COMPLETED ? 'COMPLETED' : 'IN_PROGRESS',
-          title: meta?.title || fallbackSessionTitle(startedAt),
-          maxTurns: readSessionMaxTurns(id),
+          title: serverMeta?.title || meta?.title || fallbackSessionTitle(startedAt),
+          maxTurns,
           turnsAsked: res.turnCount,
           stateVersion: res.turnCount + 1,
           createdAt: startedAt,
@@ -300,8 +378,14 @@ export function createGrpcInterview(transport: Transport): InterviewApi {
           { page: pageRequest(input?.pageSize ?? DEFAULT_PAGE_SIZE, input?.cursor ?? '') },
           { signal: opts?.signal },
         );
+        const jdTitles = res.sessions.some((s) => Boolean(s.jdId))
+          ? await fetchAllJdTitles(opts?.signal)
+          : new Map<string, string>();
+        for (const s of res.sessions) {
+          serverMaxTurns.set(s.sessionId, typeof s.maxTurns === 'number' && s.maxTurns > 0 ? s.maxTurns : 0);
+        }
         return {
-          items: res.sessions.map(toSession),
+          items: res.sessions.map((s) => toSession(s, s.jdId ? jdTitles.get(s.jdId) : undefined)),
           nextCursor: nextPageToken(res.page),
         };
       }),

@@ -30,5 +30,5 @@ export function isApiError(e: unknown): e is ApiError {
 /** Actionable, user-safe message for any thrown value. */
 export function describeError(e: unknown): string {
   if (isApiError(e)) return e.message;
-  return 'Something went wrong. Try again.';
+  return 'Đã xảy ra lỗi. Vui lòng thử lại.';
 }

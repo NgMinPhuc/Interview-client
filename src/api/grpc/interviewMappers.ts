@@ -40,6 +40,7 @@ import type {
   SkillReport,
   Source,
 } from '../types';
+import { TOPIC_JD_PREFIX } from './cv';
 import { timestampToIso } from './mappers';
 
 const ACTIONS: Partial<Record<PolicyAction, NextAction>> = {
@@ -124,8 +125,29 @@ export function writeSessionMaxTurns(sessionId: string, maxTurns: number): void 
 }
 
 export function fallbackSessionTitle(startedAt: string): string {
+  if (!startedAt) return 'Phiên phỏng vấn';
+  const d = new Date(startedAt);
+  if (!Number.isNaN(d.getTime())) {
+    const year = d.getFullYear();
+    const month = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `Phiên phỏng vấn ${year}-${month}-${day}`;
+  }
   const datePart = startedAt.slice(0, 10);
   return datePart ? `Phiên phỏng vấn ${datePart}` : 'Phiên phỏng vấn';
+}
+
+export function sessionMetaFromJdTitle(
+  jdTitle: string | undefined,
+): { mode?: SessionMode; title: string } | undefined {
+  const trimmed = jdTitle?.trim();
+  if (!trimmed) return undefined;
+  if (trimmed.startsWith(TOPIC_JD_PREFIX)) {
+    const topic = trimmed.slice(TOPIC_JD_PREFIX.length).trim();
+    return topic ? { mode: 'TOPIC', title: topic } : undefined;
+  }
+  // Server cannot distinguish JD from PERSONALIZED by JD title alone; leave mode unset.
+  return { title: trimmed };
 }
 
 const JD_TITLE_LABEL_RE =
@@ -193,16 +215,17 @@ export function extractJdTitle(rawText: string | undefined): string {
   return '';
 }
 
-/** Title, max turns and state version do not exist in the contract. */
-export function toSession(s: SessionSummary): Session {
+export function toSession(s: SessionSummary, jdTitle?: string): Session {
   const startedAt = timestampToIso(s.startedAt);
-  const meta = readSessionMeta(s.sessionId);
+  const serverMeta = sessionMetaFromJdTitle(jdTitle);
+  const storedMeta = readSessionMeta(s.sessionId);
+  const serverMaxTurns = typeof s.maxTurns === 'number' && s.maxTurns > 0 ? s.maxTurns : 0;
   return {
     id: s.sessionId,
-    mode: meta?.mode,
+    mode: serverMeta?.mode ?? storedMeta?.mode,
     status: SESSION_STATUS[s.status] ?? 'PREPARING',
-    title: meta?.title || fallbackSessionTitle(startedAt),
-    maxTurns: readSessionMaxTurns(s.sessionId),
+    title: serverMeta?.title || storedMeta?.title || fallbackSessionTitle(startedAt),
+    maxTurns: serverMaxTurns > 0 ? serverMaxTurns : readSessionMaxTurns(s.sessionId),
     turnsAsked: s.turnCount,
     stateVersion: 0,
     createdAt: startedAt,

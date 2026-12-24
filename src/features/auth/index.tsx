@@ -237,7 +237,7 @@ interface LoginLocationState {
 }
 
 export function LoginPage() {
-  const { status, login } = useAuth();
+  const { status, login, authNotice } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const locationState = (location.state as LoginLocationState | null) ?? null;
@@ -250,7 +250,7 @@ export function LoginPage() {
   const [fieldErrors, setFieldErrors] = useState<LoginErrors>({});
   const [apiError, setApiError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
-  const notice = locationState?.notice ?? null;
+  const notice = locationState?.notice ?? authNotice ?? null;
 
   if (status === 'authenticated') {
     return <Navigate to={safeNext} replace />;
