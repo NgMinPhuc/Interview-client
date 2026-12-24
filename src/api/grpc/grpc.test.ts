@@ -917,7 +917,10 @@ describe('createGrpcCv uploadCv error mapping (B1b)', () => {
 
     await expect(cv.uploadCv({ text: 'bad cv' })).rejects.toMatchObject({
       code: 'INVALID_ARGUMENT',
-      message: expect.stringContaining('Không thể đọc tệp CV'),
+      message: expect.stringContaining('50.000 ký tự'),
+    });
+    await expect(cv.uploadCv({ text: 'bad cv' })).rejects.toMatchObject({
+      message: expect.not.stringContaining('100 KB'),
     });
   });
 

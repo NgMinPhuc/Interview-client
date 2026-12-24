@@ -28,7 +28,7 @@ function mapUploadCvError(err: unknown): ApiError {
     case Code.OutOfRange:
       return new ApiError(
         'INVALID_ARGUMENT',
-        'Không thể đọc tệp CV. Hãy kiểm tra định dạng (.pdf, .docx, .txt, .md), dung lượng (tối đa 5 MB cho PDF/DOCX hoặc 100 KB cho tệp văn bản) và đảm bảo tệp không bị hỏng hoặc trống.',
+        'Không thể đọc tệp CV. Hãy kiểm tra định dạng (.pdf, .docx, .txt, .md), dung lượng (tối đa 5 MB cho PDF/DOCX hoặc 50.000 ký tự cho tệp văn bản) và đảm bảo tệp không bị hỏng hoặc trống.',
       );
     case Code.Unauthenticated:
       return new ApiError(

@@ -30,7 +30,7 @@ function cleanProseSegment(text: string): string {
     // Convert prose bullets to "• ", but keep YAML list items like "- name: foo" intact.
     .replace(/^(\s*)[-*+]\s+(?![A-Za-z0-9_.-]+:\s)/gm, '$1• ')
     .replace(/`([^`\n]+)`/g, '$1')
-    .replace(/\*\*([^*\n]+?)\*\*/g, '$1')
+    .replace(/\*\*([^*\n]+(?:\n(?!\s*\n)[^*\n]+)*)\*\*/g, '$1')
     .replace(/^\s*\*\*(?=\S)/gm, '')
     .replace(/(?<=\S)\*\*\s*$/gm, '')
     // Only strip emphasis around whole words, so a * b, get_user_name and __init__ survive.
