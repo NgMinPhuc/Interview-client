@@ -69,6 +69,8 @@ export interface CvApi {
   createJd(text: string, opts?: CallOptions): Promise<{ jdId: string; title?: string }>;
   getProfile(opts?: CallOptions & { jdId?: string; jdTitle?: string }): Promise<CvProfile | null>;
   deleteAllCvs(opts?: CallOptions): Promise<DeleteAllCvsResult>;
+  /** The latest saved run for a CV and JD; empty when none has finished. Costs no model call. */
+  listSuggestions(input: { cvId: string; jdId: string }, opts?: CallOptions): Promise<CvSuggestion[]>;
   suggestImprovements(
     input: { jdId?: string },
     opts?: CallOptions,

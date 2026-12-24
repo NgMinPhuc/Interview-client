@@ -552,4 +552,66 @@ describe('CvStudioPage display fixes (B10, B11a, B11b, B11c, B11d)', () => {
     await new Promise((r) => setTimeout(r, 20));
     expect(screen.queryByText('STALE_REWRITE_SHOULD_NOT_SHOW')).not.toBeInTheDocument();
   });
+
+  const savedCard = (rewritten: string): CvSuggestion => ({
+    skillId: 'go',
+    kind: 'REWRITE',
+    section: 'Experience',
+    original: 'Built Go services',
+    rewritten,
+    sources: [],
+    verdict: 'PASS',
+  });
+  const profileWithJd = async () => ({
+    id: 'cv-1',
+    skills: [{ skillId: 'go', level: 'STRONG' as const }],
+    gaps: [],
+    updatedAt: '2026-01-01T00:00:00.000Z',
+    activeJd: { id: 'jd-1', title: 'Go Engineer' },
+  });
+
+  it('P3-C11: shows the saved suggestions again after a reload without asking for new ones', async () => {
+    const suggestSpy = vi.fn();
+    const listSpy = vi.fn().mockResolvedValue([savedCard('SAVED_REWRITE')]);
+    await renderCvStudio({
+      getProfile: profileWithJd,
+      listSuggestions: listSpy,
+      suggestImprovements: suggestSpy,
+    });
+
+    expect(await screen.findByText('SAVED_REWRITE')).toBeInTheDocument();
+    expect(listSpy.mock.calls[0]?.[0]).toEqual({ cvId: 'cv-1', jdId: 'jd-1' });
+    expect(suggestSpy).not.toHaveBeenCalled();
+  });
+
+  it('P3-C11: a saved list that arrives late does not replace a newer run', async () => {
+    let resolveSaved!: (items: CvSuggestion[]) => void;
+    await renderCvStudio({
+      getProfile: profileWithJd,
+      listSuggestions: () => new Promise((resolve) => (resolveSaved = resolve)),
+      async *suggestImprovements() {
+        yield savedCard('NEW_REWRITE');
+      },
+    });
+
+    await screen.findByText(/Using saved JD:/i);
+    fireEvent.click(screen.getByRole('button', { name: /Suggest improvements/i }));
+    expect(await screen.findByText('NEW_REWRITE')).toBeInTheDocument();
+
+    resolveSaved([savedCard('OLD_REWRITE')]);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(screen.queryByText('OLD_REWRITE')).not.toBeInTheDocument();
+    expect(screen.getByText('NEW_REWRITE')).toBeInTheDocument();
+  });
+
+  it('P3-C11: failing to load saved suggestions leaves the page usable', async () => {
+    await renderCvStudio({
+      getProfile: profileWithJd,
+      listSuggestions: async () => {
+        throw new Error('offline');
+      },
+    });
+    expect(await screen.findByText('Ready for review')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Suggest improvements/i })).toBeEnabled();
+  });
 });
