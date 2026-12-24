@@ -1,8 +1,11 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { Link, NavLink } from 'react-router';
 import { useAuth } from '../../auth';
 import { Badge, Button } from '../../ui';
 import { useCandidateTheme } from './useCandidateTheme';
+
+const FOCUSABLE_SELECTOR =
+  'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 const PRIMARY_NAV = [
   { to: '/app', label: 'Trang chủ', end: true },
@@ -35,6 +38,57 @@ export function CandidateLayout({ children }: CandidateLayoutProps) {
   const { user, logout } = useAuth();
   const { theme, toggleTheme } = useCandidateTheme();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const mobileMenuId = useId();
+  const menuButtonRef = useRef<HTMLButtonElement | null>(null);
+  const mobileDrawerRef = useRef<HTMLDivElement | null>(null);
+  const wasMobileOpenRef = useRef(false);
+
+  useEffect(() => {
+    if (mobileOpen) {
+      wasMobileOpenRef.current = true;
+      const drawer = mobileDrawerRef.current;
+      const focusables = drawer
+        ? Array.from(drawer.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR))
+        : [];
+      focusables[0]?.focus();
+
+      const handleKeyDown = (e: KeyboardEvent) => {
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          setMobileOpen(false);
+          return;
+        }
+        if (e.key === 'Tab' && drawer) {
+          const items = Array.from(drawer.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR));
+          if (items.length === 0) {
+            e.preventDefault();
+            return;
+          }
+          const first = items[0]!;
+          const last = items[items.length - 1]!;
+          const active = document.activeElement as HTMLElement | null;
+          if (e.shiftKey) {
+            if (active === first || !drawer.contains(active)) {
+              e.preventDefault();
+              last.focus();
+            }
+          } else if (active === last || !drawer.contains(active)) {
+            e.preventDefault();
+            first.focus();
+          }
+        }
+      };
+
+      document.addEventListener('keydown', handleKeyDown);
+      return () => {
+        document.removeEventListener('keydown', handleKeyDown);
+      };
+    } else if (wasMobileOpenRef.current) {
+      wasMobileOpenRef.current = false;
+      menuButtonRef.current?.focus();
+    }
+    return undefined;
+  }, [mobileOpen]);
 
   const sidebarContent = (
     <div className="flex h-full flex-col justify-between p-4">
@@ -156,7 +210,14 @@ export function CandidateLayout({ children }: CandidateLayoutProps) {
 
       {/* Mobile drawer */}
       {mobileOpen ? (
-        <div className="fixed inset-0 z-40 flex lg:hidden">
+        <div
+          id={mobileMenuId}
+          ref={mobileDrawerRef}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Menu điều hướng"
+          className="fixed inset-0 z-40 flex lg:hidden"
+        >
           <div className="w-64 max-w-[82vw] border-r border-border bg-surface shadow-xl">
             {sidebarContent}
           </div>
@@ -173,8 +234,11 @@ export function CandidateLayout({ children }: CandidateLayoutProps) {
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="sticky top-0 z-20 flex items-center justify-between border-b border-border bg-surface px-4 py-3 lg:hidden">
           <button
+            ref={menuButtonRef}
             type="button"
-            onClick={() => setMobileOpen(true)}
+            aria-expanded={mobileOpen}
+            aria-controls={mobileMenuId}
+            onClick={() => setMobileOpen((prev) => !prev)}
             className="rounded-md border border-border px-2.5 py-1 text-xs font-medium text-fg"
           >
             Menu

@@ -7,6 +7,7 @@ import { useAuth } from '../../auth';
 import { AsciiSpinner, Badge, Button, EmptyState, ErrorBox, TextArea } from '../../ui';
 import { CandidateLayout } from './CandidateLayout';
 import { cleanSourcePassage, formatRedactedTokens, stripBasicMarkdown } from './cvDisplay';
+import { isBinaryCvFile, validateCvFile, validateCvTextLength } from './cvValidation';
 import { OnboardingGuide, type OnboardingStep } from './OnboardingGuide';
 
 const SAMPLE_JD = `Senior Backend Engineer (Go / PostgreSQL)
@@ -17,7 +18,7 @@ const SAMPLE_JD = `Senior Backend Engineer (Go / PostgreSQL)
 const CV_GUIDE_STEPS: OnboardingStep[] = [
   {
     title: 'Bước 1: Tải tệp CV hoặc dán nội dung',
-    description: 'Hỗ trợ tệp .pdf, .docx (tối đa 5 MB) hoặc .txt, .md (tối đa 100 KB), hoặc dán trực tiếp nội dung CV vào ô bên trái.',
+    description: 'Hỗ trợ tệp .pdf, .docx (tối đa 5 MB) hoặc .txt, .md (tối đa 50.000 ký tự), hoặc dán trực tiếp nội dung CV vào ô bên trái.',
   },
   {
     title: 'Bước 2: Dán JD mục tiêu (hoặc dùng JD mẫu)',
@@ -28,49 +29,6 @@ const CV_GUIDE_STEPS: OnboardingStep[] = [
     description: 'Mọi gợi ý viết lại đều bám sát kinh nghiệm thật trong CV và kèm trích dẫn nguồn.',
   },
 ];
-
-const MAX_TEXT_CV_FILE_BYTES = 100 * 1024;
-const MAX_BINARY_CV_FILE_BYTES = 5 * 1024 * 1024;
-const TEXT_CV_EXTENSIONS = ['.txt', '.md', '.text'];
-const BINARY_CV_EXTENSIONS = ['.pdf', '.docx'];
-const ALLOWED_TEXT_MIME_TYPES = new Set(['', 'text/plain', 'text/markdown', 'text/x-markdown']);
-const ALLOWED_BINARY_MIME_TYPES = new Set([
-  '',
-  'application/pdf',
-  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-  'application/octet-stream',
-]);
-
-function isBinaryCvFile(file: File): boolean {
-  const lowerName = file.name.toLowerCase();
-  return BINARY_CV_EXTENSIONS.some((ext) => lowerName.endsWith(ext));
-}
-
-function validateCvFile(file: File): string | null {
-  const lowerName = file.name.toLowerCase();
-  const isBinary = isBinaryCvFile(file);
-  const isText = TEXT_CV_EXTENSIONS.some((ext) => lowerName.endsWith(ext));
-  if (!isBinary && !isText) {
-    return 'Unsupported file type. Choose a .pdf, .docx, .txt, .md, or .text file.';
-  }
-  const mime = file.type.toLowerCase();
-  if (isBinary) {
-    if (!ALLOWED_BINARY_MIME_TYPES.has(mime)) {
-      return 'Unsupported file type. Choose a .pdf, .docx, .txt, .md, or .text file.';
-    }
-    if (file.size > MAX_BINARY_CV_FILE_BYTES) {
-      return 'CV file is too large (max 5 MB for PDF/DOCX).';
-    }
-    return null;
-  }
-  if (!ALLOWED_TEXT_MIME_TYPES.has(mime)) {
-    return 'Unsupported file type. Choose a .pdf, .docx, .txt, .md, or .text file.';
-  }
-  if (file.size > MAX_TEXT_CV_FILE_BYTES) {
-    return 'CV file is too large (max 100 KB for text files).';
-  }
-  return null;
-}
 
 async function copyTextToClipboard(text: string): Promise<boolean> {
   if (navigator.clipboard?.writeText) {
@@ -314,12 +272,23 @@ export function CvStudioPage() {
   const [suggestError, setSuggestError] = useState<string | null>(null);
 
   const suggestAbortRef = useRef<AbortController | null>(null);
+  const suggestSeqRef = useRef(0);
   const uploadAbortRef = useRef<AbortController | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const fileReadSeqRef = useRef(0);
 
+  const cancelPendingSuggestions = () => {
+    suggestSeqRef.current += 1;
+    if (suggestAbortRef.current) {
+      suggestAbortRef.current.abort();
+      suggestAbortRef.current = null;
+    }
+    setStreaming(false);
+  };
+
   useEffect(() => {
     return () => {
+      suggestSeqRef.current += 1;
       suggestAbortRef.current?.abort();
       uploadAbortRef.current?.abort();
       fileReadSeqRef.current += 1;
@@ -328,6 +297,7 @@ export function CvStudioPage() {
 
   const handleFileChange = async (e: ChangeEvent<HTMLInputElement>) => {
     const readSeq = ++fileReadSeqRef.current;
+    cancelPendingSuggestions();
     const file = e.target.files?.[0] ?? null;
     if (!file) {
       setCvFile(null);
@@ -343,32 +313,61 @@ export function CvStudioPage() {
     }
 
     setUploadError(null);
-    setCvFile(file);
     if (!isBinaryCvFile(file) && typeof file.text === 'function') {
       try {
         const text = await file.text();
-        if (fileReadSeqRef.current === readSeq && text) {
+        if (fileReadSeqRef.current !== readSeq) return;
+        const lengthError = validateCvTextLength(text);
+        if (lengthError) {
+          setCvFile(null);
+          setUploadError(lengthError);
+          e.target.value = '';
+          return;
+        }
+        setCvFile(file);
+        if (text) {
           setCvText(text);
         }
       } catch {
-        // File will still be uploaded via { file } if text() fails.
+        setCvFile(file);
       }
     } else if (isBinaryCvFile(file)) {
+      setCvFile(file);
       setCvText('');
+    } else {
+      setCvFile(file);
     }
   };
 
   const handleUploadCv = async (e: FormEvent) => {
     e.preventDefault();
+    if (cvFile && !isBinaryCvFile(cvFile) && typeof cvFile.text === 'function') {
+      try {
+        const fileText = await cvFile.text();
+        const lengthError = validateCvTextLength(fileText);
+        if (lengthError) {
+          setUploadError(lengthError);
+          return;
+        }
+      } catch {
+        // Fall through to upload.
+      }
+    } else if (!cvFile) {
+      const lengthError = validateCvTextLength(cvText);
+      if (lengthError) {
+        setUploadError(lengthError);
+        return;
+      }
+    }
+
     uploadAbortRef.current?.abort();
-    suggestAbortRef.current?.abort();
+    cancelPendingSuggestions();
     const controller = new AbortController();
     uploadAbortRef.current = controller;
 
     setUploading(true);
     setUploadError(null);
     setDeleteCvError(null);
-    setStreaming(false);
     try {
       const payload = cvFile ? { file: cvFile } : { text: cvText };
       const updated = await api.cv.uploadCv(payload, { signal: controller.signal });
@@ -409,8 +408,7 @@ export function CvStudioPage() {
 
   const handleDeleteAllCvs = async () => {
     uploadAbortRef.current?.abort();
-    suggestAbortRef.current?.abort();
-    setStreaming(false);
+    cancelPendingSuggestions();
     setDeletingCv(true);
     setDeleteCvError(null);
     try {
@@ -446,14 +444,32 @@ export function CvStudioPage() {
   const handleSuggest = async () => {
     const trimmedJd = jdText.trim();
     const savedJd = profile?.activeJd;
-    if (!trimmedJd && !savedJd) {
-      setSuggestError('Please paste a job description (JD) before requesting suggestions.');
+    const hasSavedCv = Boolean(profile?.id);
+    const hasJd = Boolean(trimmedJd || savedJd);
+    if (!hasSavedCv && !hasJd) {
+      setSuggestError(
+        'Bạn chưa lưu CV và chưa có mô tả công việc (JD). Hãy tải hoặc dán CV rồi bấm Save CV, sau đó dán JD trước khi yêu cầu gợi ý.',
+      );
+      return;
+    }
+    if (!hasSavedCv) {
+      setSuggestError(
+        'Bạn chưa lưu CV. Hãy tải tệp hoặc dán nội dung CV rồi bấm Save CV trước khi yêu cầu gợi ý.',
+      );
+      return;
+    }
+    if (!hasJd) {
+      setSuggestError(
+        'Bạn chưa có mô tả công việc (JD). Hãy dán JD (hoặc bấm Dùng JD mẫu) trước khi yêu cầu gợi ý.',
+      );
       return;
     }
 
+    const seq = ++suggestSeqRef.current;
     suggestAbortRef.current?.abort();
     const controller = new AbortController();
     suggestAbortRef.current = controller;
+    const isStale = () => controller.signal.aborted || suggestSeqRef.current !== seq;
 
     setSuggestions([]);
     setHasRequestedSuggestions(false);
@@ -465,24 +481,24 @@ export function CvStudioPage() {
       let jdTitle: string | undefined = savedJd?.title;
       if (trimmedJd) {
         const created = await api.cv.createJd(trimmedJd, { signal: controller.signal });
-        if (controller.signal.aborted) return;
+        if (isStale()) return;
         jdId = created.jdId;
         jdTitle = created.title;
       }
 
       for await (const item of api.cv.suggestImprovements({ jdId }, { signal: controller.signal })) {
-        if (controller.signal.aborted) break;
+        if (isStale()) break;
         setSuggestions((prev) => [...prev, item]);
       }
 
-      if (!controller.signal.aborted) {
+      if (!isStale()) {
         setHasRequestedSuggestions(true);
       }
 
-      if (jdId && !controller.signal.aborted) {
+      if (jdId && !isStale()) {
         try {
           const updatedProfile = await api.cv.getProfile({ jdId, jdTitle, signal: controller.signal });
-          if (!controller.signal.aborted) {
+          if (!isStale()) {
             queryClient.setQueryData(profileQueryKey, updatedProfile);
           }
         } catch {
@@ -490,11 +506,11 @@ export function CvStudioPage() {
         }
       }
     } catch (err) {
-      if (!controller.signal.aborted) {
+      if (!isStale()) {
         setSuggestError(describeError(err));
       }
     } finally {
-      if (!controller.signal.aborted) {
+      if (!isStale()) {
         setStreaming(false);
       }
     }
@@ -591,7 +607,7 @@ export function CvStudioPage() {
                     CV của bạn
                   </h2>
                   <p className="m-0 font-sans text-xs text-muted">
-                    Tải tệp .pdf / .docx (tối đa 5 MB) hoặc .txt / .md (tối đa 100 KB), hoặc dán trực tiếp nội dung CV.
+                    Tải tệp .pdf / .docx (tối đa 5 MB) hoặc .txt / .md (tối đa 50.000 ký tự), hoặc dán trực tiếp nội dung CV.
                   </p>
                 </div>
 
@@ -619,6 +635,7 @@ export function CvStudioPage() {
                   label={profile ? 'Update CV' : 'Upload CV'}
                   value={cvText}
                   onChange={(e) => {
+                    cancelPendingSuggestions();
                     setCvText(e.target.value);
                     if (cvFile) setCvFile(null);
                   }}
@@ -646,7 +663,11 @@ export function CvStudioPage() {
                       type="button"
                       variant="ghost"
                       className="shrink-0 px-2.5 py-1 text-xs"
-                      onClick={() => setJdText(SAMPLE_JD)}
+                      onClick={() => {
+                        cancelPendingSuggestions();
+                        setJdText(SAMPLE_JD);
+                        setSuggestError(null);
+                      }}
                     >
                       Dùng JD mẫu
                     </Button>
@@ -673,7 +694,11 @@ export function CvStudioPage() {
                         : 'Target Job Description (required for suggestions)'
                     }
                     value={jdText}
-                    onChange={(e) => setJdText(e.target.value)}
+                    onChange={(e) => {
+                      cancelPendingSuggestions();
+                      setJdText(e.target.value);
+                      if (suggestError) setSuggestError(null);
+                    }}
                     rows={8}
                     placeholder="Paste a target job description to analyze gaps and generate rewrite suggestions..."
                   />

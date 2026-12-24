@@ -153,7 +153,7 @@ describe('ChatPage', () => {
 
     const oversizedFile = new File(['a'.repeat(101 * 1024)], 'huge.txt', { type: 'text/plain' });
     await user.upload(fileInput, oversizedFile);
-    expect(await screen.findByText(/CV file is too large/i)).toBeInTheDocument();
+    expect(await screen.findByText(/vượt quá giới hạn 50\.000 ký tự/i)).toBeInTheDocument();
     expect(screen.queryByText(/Selected: huge\.txt/)).not.toBeInTheDocument();
   });
 

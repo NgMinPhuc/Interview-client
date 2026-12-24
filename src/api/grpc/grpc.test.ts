@@ -29,36 +29,56 @@ describe('toApiError', () => {
     expect(err.message).not.toContain('NullPointer');
   });
 
-  it('keeps actionable detail for invalid arguments', () => {
-    expect(toApiError(new ConnectError('email is malformed', Code.InvalidArgument)).message).toBe('email is malformed');
+  it('B18: maps invalid email and unknown InvalidArgument to Vietnamese without raw server text', () => {
+    expect(toApiError(new ConnectError('Email format is invalid', Code.InvalidArgument)).message).toBe(
+      'Định dạng email không hợp lệ.',
+    );
+    const unknown = toApiError(new ConnectError('cv_id and jd_id are required', Code.InvalidArgument));
+    expect(unknown.message).toBe('Thông tin không hợp lệ. Vui lòng kiểm tra lại.');
+    expect(unknown.message).not.toContain('cv_id');
+  });
+
+  it('B18: maps Unauthenticated variants to Vietnamese without raw server text', () => {
+    expect(toApiError(new ConnectError('Invalid email or password', Code.Unauthenticated)).message).toBe(
+      'Email hoặc mật khẩu không đúng.',
+    );
+    expect(toApiError(new ConnectError('Token has been superseded', Code.Unauthenticated)).message).toBe(
+      'Phiên đăng nhập đã bị thay thế. Vui lòng đăng nhập lại.',
+    );
+    expect(toApiError(new ConnectError('missing or invalid credentials', Code.Unauthenticated)).message).toBe(
+      'Thông tin xác thực thiếu hoặc không hợp lệ. Vui lòng đăng nhập lại.',
+    );
+    expect(toApiError(new ConnectError('some unknown auth error', Code.Unauthenticated)).message).toBe(
+      'Phiên đăng nhập đã hết hạn hoặc không hợp lệ. Vui lòng đăng nhập lại.',
+    );
   });
 
   it('C15: maps ResourceExhausted to UNAVAILABLE with rate-limit message', () => {
     const err = toApiError(new ConnectError('rate limit exceeded', Code.ResourceExhausted));
     expect(err.code).toBe('UNAVAILABLE');
-    expect(err.message).toBe('Too many requests. Please wait a minute and try again.');
+    expect(err.message).toBe('Bạn thao tác quá nhanh. Vui lòng chờ một phút rồi thử lại.');
   });
 
   it('maps ResourceExhausted daily cap to try-again-tomorrow message', () => {
     const err = toApiError(new ConnectError('daily suggestion cap reached', Code.ResourceExhausted));
     expect(err.code).toBe('UNAVAILABLE');
-    expect(err.message).toContain('tomorrow');
+    expect(err.message).toContain('ngày mai');
   });
 
   it('maps ABORTED and FAILED_PRECONDITION to clear messages', () => {
     const abortedSuggest = toApiError(new ConnectError('suggestions already running', Code.Aborted));
     expect(abortedSuggest.code).toBe('ABORTED');
-    expect(abortedSuggest.message).toContain('Suggestions are already being prepared');
+    expect(abortedSuggest.message).toContain('đang tạo gợi ý');
 
     const precond = toApiError(new ConnectError('', Code.FailedPrecondition));
     expect(precond.code).toBe('FAILED_PRECONDITION');
-    expect(precond.message).toContain('required step is not ready');
+    expect(precond.message).toContain('chưa sẵn sàng');
   });
 
   it('extracts ACCOUNT_CREATED_LOGIN_FAILED reason from ConnectError', () => {
     const err = toApiError(new ConnectError('ACCOUNT_CREATED_LOGIN_FAILED', Code.Internal));
     expect(err.reason).toBe('ACCOUNT_CREATED_LOGIN_FAILED');
-    expect(err.message).toContain('login page');
+    expect(err.message).toContain('trang đăng nhập');
   });
 
   it.each([
@@ -70,13 +90,13 @@ describe('toApiError', () => {
   ])('C21: maps network failure (%s) to UNAVAILABLE', (_label, input) => {
     const err = toApiError(input);
     expect(err.code).toBe('UNAVAILABLE');
-    expect(err.message).toBe('Server unreachable. Check your connection and retry.');
+    expect(err.message).toBe('Không thể kết nối tới máy chủ. Vui lòng kiểm tra mạng và thử lại.');
   });
 
   it('C21: real server INTERNAL keeps server error message', () => {
     const err = toApiError(new ConnectError('database connection failed', Code.Internal));
     expect(err.code).toBe('INTERNAL');
-    expect(err.message).toBe('Server error. Try again in a moment.');
+    expect(err.message).toBe('Lỗi máy chủ. Vui lòng thử lại sau giây lát.');
   });
 });
 
@@ -270,7 +290,7 @@ describe('wrapGrpcWebFetch', () => {
     expect(caught).toBeInstanceOf(ConnectError);
     const apiErr = toApiError(caught);
     expect(apiErr.code).toBe('INVALID_ARGUMENT');
-    expect(apiErr.message).toBe('password must include an uppercase letter');
+    expect(apiErr.message).toContain('Mật khẩu chưa đạt yêu cầu');
   });
 
   it('leaves normal OK responses untouched', async () => {
@@ -420,7 +440,7 @@ describe('createGrpcInterview.createSession', () => {
       interview.createSession({ mode: 'TOPIC', topic: 'go concurrency', maxTurns: 3 }),
     ).rejects.toMatchObject({
       code: 'UNAVAILABLE',
-      message: 'Server unreachable. Check your connection and retry.',
+      message: 'Không thể kết nối tới máy chủ. Vui lòng kiểm tra mạng và thử lại.',
     });
   });
 });
@@ -916,5 +936,419 @@ describe('createGrpcCv uploadCv error mapping (B1b)', () => {
       code: 'UNAVAILABLE',
       message: expect.stringContaining('lỗi tạm thời'),
     });
+  });
+});
+
+describe('Round 10 fixes (B6, B7, B16, B18)', () => {
+  it('B6: derives title, mode, and maxTurns from server JDs (paginated) and SessionSummary over localStorage', async () => {
+    localStorage.clear();
+    sessionStorage.clear();
+    localStorage.setItem(
+      'mockterm.session.meta',
+      JSON.stringify({ 'sess-1': { mode: 'JD', title: 'Stale Local Title' } }),
+    );
+    sessionStorage.setItem('mockterm.session.maxTurns', JSON.stringify({ 'sess-1': 9 }));
+
+    let listJdsCalls = 0;
+    const transport: Transport = {
+      unary: async (method, _sig, _to, _hdr, message) => {
+        if (method.localName === 'listSessions') {
+          return {
+            message: {
+              sessions: [
+                {
+                  sessionId: 'sess-1',
+                  jdId: 'jd-topic',
+                  status: 1,
+                  turnCount: 1,
+                  maxTurns: 2,
+                  startedAt: { seconds: 1766520000n, nanos: 0 },
+                },
+                {
+                  sessionId: 'sess-2',
+                  jdId: 'jd-deleted',
+                  status: 2,
+                  turnCount: 3,
+                  maxTurns: 0,
+                  startedAt: { seconds: 1766520000n, nanos: 0 },
+                },
+              ],
+              page: { nextPageToken: '' },
+            },
+          } as never;
+        }
+        if (method.localName === 'listJds') {
+          listJdsCalls += 1;
+          const req = message as { page?: { pageToken?: string } };
+          if (!req.page?.pageToken) {
+            return {
+              message: {
+                jds: [{ jdId: 'jd-other', title: 'Backend Engineer' }],
+                page: { nextPageToken: 'page-2' },
+              },
+            } as never;
+          }
+          return {
+            message: {
+              jds: [{ jdId: 'jd-topic', title: 'Topic: go concurrency' }],
+              page: { nextPageToken: '' },
+            },
+          } as never;
+        }
+        throw new Error(`Unexpected RPC: ${method.localName}`);
+      },
+      stream: async () => {
+        throw new Error('Unexpected stream RPC');
+      },
+    };
+
+    const interview = createGrpcInterview(transport);
+    const { items } = await interview.listSessions();
+
+    expect(listJdsCalls).toBe(2);
+    expect(items[0]).toMatchObject({
+      id: 'sess-1',
+      title: 'go concurrency',
+      mode: 'TOPIC',
+      maxTurns: 2,
+      turnsAsked: 1,
+    });
+    const d = new Date(Number(1766520000n) * 1000);
+    const expectedLocalDate = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    expect(items[1]).toMatchObject({
+      id: 'sess-2',
+      title: `Phiên phỏng vấn ${expectedLocalDate}`,
+      maxTurns: 0,
+    });
+  });
+
+  it('B7: authInterceptor refreshes once on UNAUTHENTICATED, retries with same request, and bypasses Login', async () => {
+    const tokens = createTokenStore({ accessToken: 'old-token', refreshToken: 'rt-1', expiresAt: Date.now() + 60_000 });
+    let refreshCalls = 0;
+    let expiredCalls = 0;
+    tokens.setAuthHandlers?.({
+      refresh: async () => {
+        refreshCalls += 1;
+        tokens.set({ accessToken: 'new-token', refreshToken: 'rt-2', expiresAt: Date.now() + 60_000 });
+        return 'refreshed';
+      },
+      onAuthExpired: () => {
+        expiredCalls += 1;
+      },
+    });
+
+    const interceptor = authInterceptor(tokens);
+    let attempts = 0;
+    const seenRequestIds: string[] = [];
+    const seenAuthHeaders: string[] = [];
+
+    const req = {
+      service: { typeName: 'interview.InterviewService' },
+      method: { name: 'SubmitAnswer' },
+      header: new Headers(),
+      message: { requestId: 'req-stable-123' },
+    };
+
+    const handler = interceptor(async (r) => {
+      attempts += 1;
+      seenAuthHeaders.push(r.header.get('Authorization') ?? '');
+      seenRequestIds.push((r.message as unknown as { requestId: string }).requestId);
+      if (attempts === 1) {
+        throw new ConnectError('missing or invalid credentials', Code.Unauthenticated);
+      }
+      return { ok: true } as never;
+    });
+
+    await handler(req as never);
+    expect(refreshCalls).toBe(1);
+    expect(expiredCalls).toBe(0);
+    expect(seenAuthHeaders).toEqual(['Bearer old-token', 'Bearer new-token']);
+    expect(seenRequestIds).toEqual(['req-stable-123', 'req-stable-123']);
+
+    // Login must bypass interceptor refresh/expiry
+    const loginReq = {
+      service: { typeName: 'identity.IdentityService' },
+      method: { name: 'Login' },
+      header: new Headers(),
+    };
+    const loginHandler = interceptor(async () => {
+      throw new ConnectError('Invalid email or password', Code.Unauthenticated);
+    });
+    await expect(loginHandler(loginReq as never)).rejects.toBeInstanceOf(ConnectError);
+    expect(refreshCalls).toBe(1);
+    expect(expiredCalls).toBe(0);
+  });
+
+  it('B16: uses Vietnamese guard messages for TOO_SHORT (unbroken >200 chars vs short) and TOO_LONG', async () => {
+    let verdict: GuardVerdict = GuardVerdict.TOO_SHORT;
+    const transport: Transport = {
+      unary: async (method) => {
+        if (method.localName === 'submitAnswer') {
+          return {
+            message: {
+              guardVerdict: verdict,
+              grading: { guardVerdict: verdict, nuggets: [], retrievedSources: [] },
+            },
+          } as never;
+        }
+        throw new Error(`Unexpected RPC: ${method.localName}`);
+      },
+      stream: async () => {
+        throw new Error('Unexpected stream RPC');
+      },
+    };
+    const interview = createGrpcInterview(transport);
+
+    const run = async (answer: string, v: GuardVerdict) => {
+      verdict = v;
+      const { turnNo } = await interview.submitAnswer({ sessionId: 's1', answer, stateVersion: 1 });
+      const deltas: string[] = [];
+      for await (const ev of interview.streamTurn({ sessionId: 's1', turnNo })) {
+        if (ev.type === 'feedback_delta') deltas.push(ev.text);
+      }
+      return deltas.join('');
+    };
+
+    expect(await run('a'.repeat(250), GuardVerdict.TOO_SHORT)).toContain('không có dấu cách');
+    expect(await run('short', GuardVerdict.TOO_SHORT)).toContain('quá ngắn');
+    expect(await run('word '.repeat(900), GuardVerdict.TOO_LONG)).toContain('800 từ');
+  });
+
+  it('B18: maps auth and server errors to Vietnamese without leaking unknown English server text', () => {
+    expect(toApiError(new ConnectError('Invalid email or password', Code.Unauthenticated)).message).toBe(
+      'Email hoặc mật khẩu không đúng.',
+    );
+    expect(toApiError(new ConnectError('Token has been superseded', Code.Unauthenticated)).message).toContain(
+      'thay thế',
+    );
+    expect(
+      toApiError(new ConnectError('missing or invalid credentials', Code.Unauthenticated)).message,
+    ).toContain('không hợp lệ');
+    expect(toApiError(new ConnectError('Email format is invalid', Code.InvalidArgument)).message).toContain(
+      'email',
+    );
+    expect(toApiError(new ConnectError('boom raw english', Code.Internal)).message).toBe(
+      'Lỗi máy chủ. Vui lòng thử lại sau giây lát.',
+    );
+  });
+
+  it('Review 1-5: credential rejection, transient refresh, newer token, caller-set auth, and streaming recovery', async () => {
+    const tokens = createTokenStore({ accessToken: 'tok-1', refreshToken: 'rt-1', expiresAt: Date.now() + 60_000 });
+    let refreshCalls = 0;
+    let expiredCalls = 0;
+    let nextOutcome: 'refreshed' | 'fatal' | 'transient' = 'refreshed';
+    tokens.setAuthHandlers?.({
+      refresh: async () => {
+        refreshCalls += 1;
+        if (nextOutcome === 'refreshed') {
+          tokens.set({ accessToken: 'tok-2', refreshToken: 'rt-2', expiresAt: Date.now() + 60_000 });
+        }
+        return nextOutcome;
+      },
+      onAuthExpired: () => {
+        expiredCalls += 1;
+      },
+    });
+    const interceptor = authInterceptor(tokens);
+
+    // 1. DeleteAccount wrong password (credential rejection) must NOT refresh or sign out
+    const delReq = {
+      service: { typeName: 'identity.IdentityService' },
+      method: { name: 'DeleteAccount' },
+      header: new Headers(),
+    };
+    const delHandler = interceptor(async () => {
+      throw new ConnectError('Invalid email or password', Code.Unauthenticated);
+    });
+    await expect(delHandler(delReq as never)).rejects.toBeInstanceOf(ConnectError);
+    expect(refreshCalls).toBe(0);
+    expect(expiredCalls).toBe(0);
+
+    // 2. Transient refresh failure must NOT sign out; throws Unavailable
+    nextOutcome = 'transient';
+    const callReq = {
+      service: { typeName: 'interview.InterviewService' },
+      method: { name: 'GetSession' },
+      header: new Headers(),
+    };
+    const transientHandler = interceptor(async () => {
+      throw new ConnectError('missing or invalid credentials', Code.Unauthenticated);
+    });
+    await expect(transientHandler(callReq as never)).rejects.toMatchObject({ code: Code.Unavailable });
+    expect(refreshCalls).toBe(1);
+    expect(expiredCalls).toBe(0);
+
+    // 3. Token in store already newer than failed call -> retry without calling refresh
+    const staleReq = {
+      service: { typeName: 'interview.InterviewService' },
+      method: { name: 'GetSession' },
+      header: new Headers(),
+    };
+    let staleAttempt = 0;
+    const staleHandler = interceptor(async (r) => {
+      staleAttempt += 1;
+      if (staleAttempt === 1) {
+        tokens.set({ accessToken: 'tok-newer', refreshToken: 'rt-3', expiresAt: Date.now() + 60_000 });
+        throw new ConnectError('missing or invalid credentials', Code.Unauthenticated);
+      }
+      expect(r.header.get('Authorization')).toBe('Bearer tok-newer');
+      return { ok: true } as never;
+    });
+    await staleHandler(staleReq as never);
+    expect(refreshCalls).toBe(1);
+
+    // 4. Caller-set Authorization header (Logout) bypasses recovery
+    const logoutReq = {
+      service: { typeName: 'identity.IdentityService' },
+      method: { name: 'Logout' },
+      header: new Headers({ Authorization: 'Bearer old-tok' }),
+    };
+    const logoutHandler = interceptor(async () => {
+      throw new ConnectError('missing or invalid credentials', Code.Unauthenticated);
+    });
+    await expect(logoutHandler(logoutReq as never)).rejects.toBeInstanceOf(ConnectError);
+    expect(refreshCalls).toBe(1);
+    expect(expiredCalls).toBe(0);
+
+    // 5. Streaming call UNAUTHENTICATED before first item triggers refresh and retries
+    nextOutcome = 'refreshed';
+    let streamAttempt = 0;
+    const streamReq = {
+      service: { typeName: 'cv.CvService' },
+      method: { name: 'SuggestImprovements' },
+      header: new Headers(),
+    };
+    const streamHandler = interceptor(async () => {
+      streamAttempt += 1;
+      if (streamAttempt === 1) {
+        return {
+          stream: true,
+          message: {
+            [Symbol.asyncIterator]: () => ({
+              next: async () => {
+                throw new ConnectError('missing or invalid credentials', Code.Unauthenticated);
+              },
+            }),
+          },
+        } as never;
+      }
+      return {
+        stream: true,
+        message: (async function* () {
+          yield { text: 'ok' };
+        })(),
+      } as never;
+    });
+    const streamRes = (await streamHandler(streamReq as never)) as unknown as {
+      stream: boolean;
+      message: AsyncIterable<{ text: string }>;
+    };
+    const items: string[] = [];
+    for await (const it of streamRes.message) items.push(it.text);
+    expect(items).toEqual(['ok']);
+    expect(refreshCalls).toBe(2);
+    expect(expiredCalls).toBe(0);
+  });
+
+  it('Review 6 & 8: preserves PERSONALIZED mode, omits unknown mode, and looks up maxTurns once via listSessions', async () => {
+    localStorage.clear();
+    sessionStorage.clear();
+    let listSessionsCalls = 0;
+    const transport: Transport = {
+      unary: async (method) => {
+        if (method.localName === 'getSession') {
+          return {
+            message: {
+              sessionId: 'sess-direct',
+              jdId: 'jd-1',
+              status: 1,
+              turnCount: 1,
+              startedAt: { seconds: 1766520000n, nanos: 0 },
+            },
+          } as never;
+        }
+        if (method.localName === 'listJds') {
+          return {
+            message: {
+              jds: [{ jdId: 'jd-1', title: 'Senior Backend Engineer' }],
+              page: { nextPageToken: '' },
+            },
+          } as never;
+        }
+        if (method.localName === 'listSessions') {
+          listSessionsCalls += 1;
+          return {
+            message: {
+              sessions: [{ sessionId: 'sess-direct', jdId: 'jd-1', maxTurns: 5, turnCount: 1 }],
+              page: { nextPageToken: '' },
+            },
+          } as never;
+        }
+        throw new Error(`Unexpected RPC: ${method.localName}`);
+      },
+      stream: async () => {
+        throw new Error('Unexpected stream RPC');
+      },
+    };
+    const interview = createGrpcInterview(transport);
+    const detail = await interview.getSession('sess-direct');
+    expect(detail.session.title).toBe('Senior Backend Engineer');
+    expect(detail.session.mode).toBeUndefined();
+    expect(detail.session.maxTurns).toBe(5);
+    expect(listSessionsCalls).toBe(1);
+
+    // Second call uses cached maxTurns without repeating listSessions
+    await interview.getSession('sess-direct');
+    expect(listSessionsCalls).toBe(1);
+  });
+
+  it('Review 7: preserves specific Vietnamese meanings for known service validation and permission errors', () => {
+    expect(toApiError(new ConnectError('email exceeds max length 255', Code.InvalidArgument)).message).toContain(
+      'Email quá dài',
+    );
+    expect(toApiError(new ConnectError('display_name exceeds max length 100', Code.InvalidArgument)).message).toContain(
+      'Họ tên quá dài',
+    );
+    expect(toApiError(new ConnectError('email already exists', Code.AlreadyExists)).message).toContain(
+      'đã được đăng ký',
+    );
+    expect(toApiError(new ConnectError('account is locked', Code.PermissionDenied)).message).toContain('bị khóa');
+    expect(toApiError(new ConnectError('cannot demote last admin', Code.PermissionDenied)).message).toContain(
+      'quản trị viên cuối cùng',
+    );
+    expect(toApiError(new ConnectError('cannot change own role', Code.PermissionDenied)).message).toContain(
+      'chính mình',
+    );
+    expect(toApiError(new ConnectError('session already completed', Code.FailedPrecondition)).message).toContain(
+      'đã kết thúc',
+    );
+    expect(toApiError(new ConnectError('cv not found', Code.NotFound)).message).toContain('CV');
+    expect(toApiError(new ConnectError('jd not found', Code.NotFound)).message).toContain('JD');
+    // Unrelated /email/ error must NOT become "email format"
+    expect(toApiError(new ConnectError('email verification service unavailable', Code.InvalidArgument)).message).toBe(
+      'Thông tin không hợp lệ. Vui lòng kiểm tra lại.',
+    );
+  });
+
+  it.each([
+    ['Account is suspended', Code.PermissionDenied, 'PERMISSION_DENIED', 'bị khóa'],
+    ['You cannot change your own role', Code.PermissionDenied, 'PERMISSION_DENIED', 'chính mình'],
+    ['You cannot disable your own account', Code.PermissionDenied, 'PERMISSION_DENIED', 'chính mình'],
+    ['Cannot modify or delete the last active admin', Code.FailedPrecondition, 'FAILED_PRECONDITION', 'cuối cùng'],
+    ['User account has been deleted', Code.FailedPrecondition, 'FAILED_PRECONDITION', 'đã bị xóa'],
+  ] as const)('maps the exact server message "%s"', (raw, grpcCode, apiCode, text) => {
+    const mapped = toApiError(new ConnectError(raw, grpcCode));
+    expect(mapped.code).toBe(apiCode);
+    expect(mapped.message).toContain(text);
+  });
+
+  it.each([
+    ['ACCOUNT_SUSPENDED', Code.PermissionDenied, 'bị khóa'],
+    ['CANNOT_CHANGE_OWN_ROLE', Code.PermissionDenied, 'chính mình'],
+    ['CANNOT_DISABLE_OWN_ACCOUNT', Code.PermissionDenied, 'chính mình'],
+    ['LAST_ACTIVE_ADMIN', Code.FailedPrecondition, 'cuối cùng'],
+  ] as const)('maps Identity reason %s', (reason, grpcCode, text) => {
+    const err = new ConnectError('refused', grpcCode, new Headers({ reason }));
+    expect(toApiError(err).message).toContain(text);
   });
 });

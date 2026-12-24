@@ -107,4 +107,58 @@ describe('Admin SessionsPage and ReportViewer', () => {
     expect(screen.getByText(/This area needs the ADMIN role/)).toBeInTheDocument();
     expect(screen.queryByText('User Sessions')).not.toBeInTheDocument();
   });
+
+  it('B20: shows neutral notice without Retry and does not request report for non-completed sessions', async () => {
+    const user = userEvent.setup();
+    const ctx = createTestApi();
+    const reportSpy = vi.spyOn(ctx.api.admin, 'getAdminReport');
+    await renderAdmin({ ctx, route: '/admin/sessions?userId=usr_dev' });
+
+    // ses_seed_2 is ACTIVE in mock data
+    const viewBtn = await screen.findByRole('button', { name: 'View report for ses_seed_2' });
+    await user.click(viewBtn);
+
+    expect(
+      await screen.findByText(/Báo cáo chỉ có sau khi phiên phỏng vấn kết thúc/i),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
+    expect(screen.queryByText('Không tải được report')).not.toBeInTheDocument();
+    expect(reportSpy).not.toHaveBeenCalled();
+  });
+
+  it('B20: shows user-not-found message for unknown userId in URL instead of silently showing first user', async () => {
+    const ctx = createTestApi();
+    const sessionsSpy = vi.spyOn(ctx.api.admin, 'listUserSessions');
+    await renderAdmin({ ctx, route: '/admin/sessions?userId=usr_does_not_exist' });
+
+    const userIdEl = await screen.findByText('usr_does_not_exist');
+    expect(userIdEl.closest('[role="status"]')).toHaveTextContent(/Không tìm thấy người dùng/i);
+    expect(sessionsSpy).not.toHaveBeenCalled();
+  });
+
+  it('B20: direct link to ACTIVE session waits for sessions list and never requests report', async () => {
+    const ctx = createTestApi();
+    const reportSpy = vi.spyOn(ctx.api.admin, 'getAdminReport');
+    await renderAdmin({ ctx, route: '/admin/sessions?userId=usr_dev&sessionId=ses_seed_2' });
+
+    expect(
+      await screen.findByText(/Báo cáo chỉ có sau khi phiên phỏng vấn kết thúc/i),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
+    expect(reportSpy).not.toHaveBeenCalled();
+  });
+
+  it('B20: direct link to session not on loaded page treats report-is-not-ready as neutral notice', async () => {
+    const ctx = createTestApi();
+    vi.spyOn(ctx.api.admin, 'getAdminReport').mockRejectedValueOnce(
+      new ApiError('FAILED_PRECONDITION', 'report is not ready'),
+    );
+    await renderAdmin({ ctx, route: '/admin/sessions?userId=usr_dev&sessionId=ses_off_page_99' });
+
+    expect(
+      await screen.findByText(/Báo cáo chỉ có sau khi phiên phỏng vấn kết thúc/i),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
+    expect(screen.queryByText('Không tải được report')).not.toBeInTheDocument();
+  });
 });

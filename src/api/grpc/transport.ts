@@ -1,15 +1,113 @@
-import type { Interceptor } from '@connectrpc/connect';
+import { Code, ConnectError, type Interceptor } from '@connectrpc/connect';
 import { createGrpcWebTransport } from '@connectrpc/connect-web';
 import type { TokenStore } from '../tokenStore';
+import { isCredentialRejection } from './errors';
 
-/** Adds `Authorization: Bearer <access token>` when a token is held and not already set. */
+const AUTH_BYPASS_METHODS = new Set(['Login', 'Register', 'Refresh', 'login', 'register', 'refresh']);
+
+function isAuthBypassMethod(req: { service?: { typeName?: string }; method?: { name?: string } }): boolean {
+  return Boolean(req.service?.typeName?.endsWith('IdentityService') && req.method?.name && AUTH_BYPASS_METHODS.has(req.method.name));
+}
+
+async function prepareRetryToken(
+  tokens: TokenStore,
+  sentAuth: string | null,
+  originalErr: unknown,
+): Promise<string | null> {
+  const handlers = tokens.getAuthHandlers?.();
+  if (!handlers) throw originalErr;
+
+  const currentToken = tokens.get()?.accessToken;
+  if (currentToken && sentAuth !== `Bearer ${currentToken}`) {
+    return currentToken;
+  }
+
+  const outcome = await handlers.refresh();
+  if (outcome === 'fatal') {
+    handlers.onAuthExpired();
+    throw originalErr;
+  }
+  if (outcome === 'transient') {
+    throw new ConnectError('Unable to refresh session', Code.Unavailable);
+  }
+  return tokens.get()?.accessToken ?? null;
+}
+
+/**
+ * Adds `Authorization: Bearer <access token>` when a token is held and not already set.
+ * On UNAUTHENTICATED for authenticated calls (excluding caller-set Authorization, auth bypass
+ * methods, and credential rejections like wrong password), triggers one shared refresh (or
+ * reuses an already-newer token) and retries once; only a fatal refusal clears login.
+ */
 export function authInterceptor(tokens: TokenStore): Interceptor {
-  return (next) => (req) => {
-    if (!req.header.has('Authorization')) {
+  return (next) => async (req) => {
+    const callerSetAuth = req.header.has('Authorization');
+    if (!callerSetAuth) {
       const token = tokens.get()?.accessToken;
       if (token) req.header.set('Authorization', `Bearer ${token}`);
     }
-    return next(req);
+    const sentAuth = req.header.get('Authorization');
+    const canRecover = !callerSetAuth && !isAuthBypassMethod(req);
+
+    try {
+      const res = await next(req);
+      if (res.stream && canRecover) {
+        const originalStream = res.message;
+        const wrappedStream = (async function* () {
+          let receivedAny = false;
+          try {
+            for await (const item of originalStream) {
+              receivedAny = true;
+              yield item;
+            }
+          } catch (streamErr) {
+            if (receivedAny) throw streamErr;
+            const connectErr = ConnectError.from(streamErr);
+            if (connectErr.code !== Code.Unauthenticated || isCredentialRejection(connectErr)) {
+              throw streamErr;
+            }
+            const freshToken = await prepareRetryToken(tokens, sentAuth, streamErr);
+            if (freshToken) req.header.set('Authorization', `Bearer ${freshToken}`);
+            try {
+              const retryRes = await next(req);
+              if (retryRes.stream) {
+                for await (const item of retryRes.message) {
+                  yield item;
+                }
+              }
+            } catch (retryErr) {
+              const retryConnect = ConnectError.from(retryErr);
+              if (retryConnect.code === Code.Unauthenticated && !isCredentialRejection(retryConnect)) {
+                tokens.getAuthHandlers?.()?.onAuthExpired();
+              }
+              throw retryErr;
+            }
+          }
+        })();
+        return { ...res, message: wrappedStream };
+      }
+      return res;
+    } catch (err) {
+      if (!canRecover) throw err;
+      const connectErr = ConnectError.from(err);
+      if (connectErr.code !== Code.Unauthenticated || isCredentialRejection(connectErr)) {
+        throw err;
+      }
+
+      const freshToken = await prepareRetryToken(tokens, sentAuth, err);
+      if (freshToken) {
+        req.header.set('Authorization', `Bearer ${freshToken}`);
+      }
+      try {
+        return await next(req);
+      } catch (retryErr) {
+        const retryConnect = ConnectError.from(retryErr);
+        if (retryConnect.code === Code.Unauthenticated && !isCredentialRejection(retryConnect)) {
+          tokens.getAuthHandlers?.()?.onAuthExpired();
+        }
+        throw retryErr;
+      }
+    }
   };
 }
 

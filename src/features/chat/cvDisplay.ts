@@ -21,8 +21,10 @@ function stripShortcodes(text: string): string {
 
 function cleanProseSegment(text: string): string {
   return stripShortcodes(text)
+    .replace(/^```[^\n]*$/gm, '')
     .replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1')
-    .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/\(\s*see\s*[.,;:\s]*\)/gi, '')
     .replace(/^\s*#{1,6}\s+/gm, '')
     .replace(/^>\s?/gm, '')
     // Convert prose bullets to "• ", but keep YAML list items like "- name: foo" intact.
@@ -33,7 +35,8 @@ function cleanProseSegment(text: string): string {
     .replace(/(?<=\S)\*\*\s*$/gm, '')
     // Only strip emphasis around whole words, so a * b, get_user_name and __init__ survive.
     .replace(/(^|[\s(])\*([^\s*](?:[^*\n]*[^\s*])?)\*(?=[\s).,;:!?]|$)/gm, '$1$2')
-    .replace(/(^|[\s(])_([^\s_](?:[^_\n]*[^\s_])?)_(?=[\s).,;:!?]|$)/gm, '$1$2');
+    .replace(/(^|[\s(])_([^\s_](?:[^_\n]*[^\s_])?)_(?=[\s).,;:!?]|$)/gm, '$1$2')
+    .replace(/[ \t]{2,}/g, ' ');
 }
 
 /**
