@@ -215,4 +215,36 @@ describe('extractJdTitle', () => {
     expect(extractJdTitle('')).toBe('');
     expect(extractJdTitle(undefined)).toBe('');
   });
+
+  it.each([
+    ['[Senior Java Developer]', 'Senior Java Developer'],
+    ['Hiring Manager', 'Hiring Manager'],
+    ['Chuyên viên tuyển dụng IT', 'Chuyên viên tuyển dụng IT'],
+  ])('keeps the title %s', (line, title) => {
+    expect(extractJdTitle(line)).toBe(title);
+  });
+
+  it('strips location tags, company hiring prefixes, and trailing salary parts', () => {
+    expect(
+      extractJdTitle('[Trung Kính-HN] HBLAB tìm kiếm Junior/Middle Golang - Offer up to $1500'),
+    ).toBe('Junior/Middle Golang');
+    expect(
+      extractJdTitle('(HCM) FPT Software tuyển dụng Senior Java Developer | Lương 2000$'),
+    ).toBe('Senior Java Developer');
+    expect(
+      extractJdTitle('[Remote] [US] Acme Corp is hiring Staff Backend Engineer - up to $200k'),
+    ).toBe('Staff Backend Engineer');
+    expect(
+      extractJdTitle('Công ty ABC cần tuyển DevOps Engineer – Thu nhập hấp dẫn'),
+    ).toBe('DevOps Engineer');
+  });
+
+  it('handles a 50 KB hostile line in under 50 ms', () => {
+    const hostile = `[${'a'.repeat(25_000)} ${'b '.repeat(12_500)} - Offer up to $1500`;
+    const start = performance.now();
+    const result = extractJdTitle(hostile);
+    const elapsed = performance.now() - start;
+    expect(result).toBe('');
+    expect(elapsed).toBeLessThan(50);
+  });
 });

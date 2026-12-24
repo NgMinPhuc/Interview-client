@@ -252,7 +252,7 @@ describe('chatReducer', () => {
     expect(state.turns[0]?.attempt).toBe(1);
     expect(state.turns[0]?.guardBlocked).toBe(true);
     expect(state.turns[0]?.score).toBeUndefined();
-    expect(state.turns[0]?.next?.reason).toBe('Please answer the current question again.');
+    expect(state.turns[0]?.next?.reason).toBe('Vui lòng trả lời lại câu hỏi hiện tại.');
 
     // Second block (counted, moves on to card2): keeps turnNo=1, increments turnsAsked=1, no score, plain skip reason
     state = chatReducer(state, { type: 'STREAM_START', turnNo: 2, answer: 'off-topic 2' });
@@ -280,7 +280,7 @@ describe('chatReducer', () => {
     expect(state.turns[1]?.attempt).toBeUndefined();
     expect(state.turns[1]?.guardBlocked).toBe(true);
     expect(state.turns[1]?.score).toBeUndefined();
-    expect(state.turns[1]?.next?.reason).toBe('Question skipped and counted as a turn.');
+    expect(state.turns[1]?.next?.reason).toBe('Câu hỏi được bỏ qua và vẫn tính là một lượt.');
 
     // Next answer advances to Turn 2
     state = chatReducer(state, { type: 'STREAM_START', turnNo: 3, answer: 'Use B-tree index' });

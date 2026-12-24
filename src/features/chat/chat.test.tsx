@@ -97,7 +97,7 @@ describe('ChatPage', () => {
       expect(within(turn1).getByText(/Covered:/)).toBeInTheDocument();
     });
     expect(await within(turn1).findByText('advance')).toBeInTheDocument();
-    expect(within(turn1).getByText('Moving to the next skill.')).toBeInTheDocument();
+    expect(within(turn1).getByText('Chuyển sang kỹ năng tiếp theo.')).toBeInTheDocument();
 
     // Expand RAG sources
     const sourcesBtn = await within(turn1).findByRole('button', { name: /Sources \(1\)/ });
