@@ -430,6 +430,15 @@ describe('CvStudioPage display fixes (B10, B11a, B11b, B11c, B11d)', () => {
     expect(cleaned).toContain('    image: **keep**');
   });
 
+  it('cleanSourcePassage strips ** spanning two lines but not across blank lines', () => {
+    const raw = 'Use **multi-line\nbold text** in prose.\n\nKeep **separate\n\nparagraphs** untouched.';
+    const cleaned = cleanSourcePassage(raw);
+    expect(cleaned).toContain('Use multi-line\nbold text in prose.');
+    expect(cleaned).not.toContain('**multi-line');
+    expect(cleaned).not.toContain('bold text**');
+    expect(cleaned).toContain('Keep **separate\n\nparagraphs** untouched.');
+  });
+
   it('B3: rejects pasted CV text over 50,000 characters with exact count and limit without calling uploadCv', async () => {
     const uploadSpy = vi.fn();
     await renderCvStudio({
