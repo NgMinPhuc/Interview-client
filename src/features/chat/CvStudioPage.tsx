@@ -6,6 +6,8 @@ import type { CvProfile, CvSuggestion } from '../../api/types';
 import { useAuth } from '../../auth';
 import { AsciiSpinner, Badge, Button, EmptyState, ErrorBox, TextArea } from '../../ui';
 import { CandidateLayout } from './CandidateLayout';
+import { cleanSourcePassage, formatRedactedTokens, stripBasicMarkdown } from './cvDisplay';
+import { isBinaryCvFile, validateCvFile, validateCvTextLength } from './cvValidation';
 import { OnboardingGuide, type OnboardingStep } from './OnboardingGuide';
 
 const SAMPLE_JD = `Senior Backend Engineer (Go / PostgreSQL)
@@ -16,7 +18,7 @@ const SAMPLE_JD = `Senior Backend Engineer (Go / PostgreSQL)
 const CV_GUIDE_STEPS: OnboardingStep[] = [
   {
     title: 'Bước 1: Tải tệp CV hoặc dán nội dung',
-    description: 'Hỗ trợ tệp .pdf, .docx (tối đa 5 MB) hoặc .txt, .md (tối đa 100 KB), hoặc dán trực tiếp nội dung CV vào ô bên trái.',
+    description: 'Hỗ trợ tệp .pdf, .docx (tối đa 5 MB) hoặc .txt, .md (tối đa 50.000 ký tự), hoặc dán trực tiếp nội dung CV vào ô bên trái.',
   },
   {
     title: 'Bước 2: Dán JD mục tiêu (hoặc dùng JD mẫu)',
@@ -27,49 +29,6 @@ const CV_GUIDE_STEPS: OnboardingStep[] = [
     description: 'Mọi gợi ý viết lại đều bám sát kinh nghiệm thật trong CV và kèm trích dẫn nguồn.',
   },
 ];
-
-const MAX_TEXT_CV_FILE_BYTES = 100 * 1024;
-const MAX_BINARY_CV_FILE_BYTES = 5 * 1024 * 1024;
-const TEXT_CV_EXTENSIONS = ['.txt', '.md', '.text'];
-const BINARY_CV_EXTENSIONS = ['.pdf', '.docx'];
-const ALLOWED_TEXT_MIME_TYPES = new Set(['', 'text/plain', 'text/markdown', 'text/x-markdown']);
-const ALLOWED_BINARY_MIME_TYPES = new Set([
-  '',
-  'application/pdf',
-  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-  'application/octet-stream',
-]);
-
-function isBinaryCvFile(file: File): boolean {
-  const lowerName = file.name.toLowerCase();
-  return BINARY_CV_EXTENSIONS.some((ext) => lowerName.endsWith(ext));
-}
-
-function validateCvFile(file: File): string | null {
-  const lowerName = file.name.toLowerCase();
-  const isBinary = isBinaryCvFile(file);
-  const isText = TEXT_CV_EXTENSIONS.some((ext) => lowerName.endsWith(ext));
-  if (!isBinary && !isText) {
-    return 'Unsupported file type. Choose a .pdf, .docx, .txt, .md, or .text file.';
-  }
-  const mime = file.type.toLowerCase();
-  if (isBinary) {
-    if (!ALLOWED_BINARY_MIME_TYPES.has(mime)) {
-      return 'Unsupported file type. Choose a .pdf, .docx, .txt, .md, or .text file.';
-    }
-    if (file.size > MAX_BINARY_CV_FILE_BYTES) {
-      return 'CV file is too large (max 5 MB for PDF/DOCX).';
-    }
-    return null;
-  }
-  if (!ALLOWED_TEXT_MIME_TYPES.has(mime)) {
-    return 'Unsupported file type. Choose a .pdf, .docx, .txt, .md, or .text file.';
-  }
-  if (file.size > MAX_TEXT_CV_FILE_BYTES) {
-    return 'CV file is too large (max 100 KB for text files).';
-  }
-  return null;
-}
 
 async function copyTextToClipboard(text: string): Promise<boolean> {
   if (navigator.clipboard?.writeText) {
@@ -111,6 +70,35 @@ const SKILL_BADGE_TONE: Record<SkillLevel, 'accent' | 'warn' | 'danger'> = {
   GAP: 'danger',
 };
 
+const SNIPPET_PREVIEW_CHARS = 240;
+
+function SourceSnippet({ snippet }: { snippet: string }) {
+  const [expanded, setExpanded] = useState(false);
+  const cleaned = cleanSourcePassage(snippet);
+  const isLong = cleaned.length > SNIPPET_PREVIEW_CHARS || cleaned.split('\n').length > 4;
+
+  return (
+    <div className="mt-1.5 space-y-1.5">
+      <p
+        className={`m-0 whitespace-pre-wrap break-words [overflow-wrap:anywhere] font-sans text-xs text-fg/90 ${
+          !expanded && isLong ? 'line-clamp-4' : ''
+        }`}
+      >
+        {cleaned}
+      </p>
+      {isLong ? (
+        <button
+          type="button"
+          onClick={() => setExpanded((prev) => !prev)}
+          className="cursor-pointer border-0 bg-transparent p-0 font-sans text-[11px] font-medium text-accent hover:underline"
+        >
+          {expanded ? 'Show less' : 'Show more'}
+        </button>
+      ) : null}
+    </div>
+  );
+}
+
 function SuggestionDiffCard({ suggestion }: { suggestion: CvSuggestion }) {
   const [copied, setCopied] = useState(false);
   const [sourcesOpen, setSourcesOpen] = useState(false);
@@ -129,9 +117,14 @@ function SuggestionDiffCard({ suggestion }: { suggestion: CvSuggestion }) {
 
   const isStudyCard =
     suggestion.kind === 'STUDY_RECOMMENDATION' || !suggestion.rewritten.trim();
+  const displayOriginal = stripBasicMarkdown(formatRedactedTokens(suggestion.original));
+  const displayRewritten = stripBasicMarkdown(formatRedactedTokens(suggestion.rewritten));
+  const displayRationale = suggestion.rationale
+    ? stripBasicMarkdown(formatRedactedTokens(suggestion.rationale))
+    : '';
 
   const handleCopy = async () => {
-    const ok = await copyTextToClipboard(suggestion.rewritten);
+    const ok = await copyTextToClipboard(displayRewritten);
     if (!ok || !mountedRef.current) return;
     setCopied(true);
     if (copyTimerRef.current !== null) {
@@ -141,19 +134,22 @@ function SuggestionDiffCard({ suggestion }: { suggestion: CvSuggestion }) {
   };
 
   return (
-    <article className="px-card space-y-4 p-5">
+    <article className="px-card min-w-0 space-y-4 p-5">
       <header className="flex flex-wrap items-center justify-between gap-2 border-b-2 border-border pb-3">
-        <div className="flex flex-wrap items-center gap-2.5">
-          <h3 className="m-0 font-sans text-sm font-semibold text-fg">
+        <div className="flex min-w-0 flex-wrap items-center gap-2.5">
+          <h3 className="m-0 break-words [overflow-wrap:anywhere] font-sans text-sm font-semibold text-fg">
             {isStudyCard ? (suggestion.skillId || suggestion.section) : suggestion.section}
           </h3>
           {!isStudyCard && suggestion.skillId ? (
             <Badge tone="neutral">{suggestion.skillId}</Badge>
           ) : null}
-          {isStudyCard ? <Badge tone="warn">Study recommendation</Badge> : null}
-          <Badge tone={suggestion.verdict === 'PASS' ? 'accent' : 'warn'}>
-            {suggestion.verdict}
-          </Badge>
+          {isStudyCard ? (
+            <Badge tone="warn">Study recommendation</Badge>
+          ) : (
+            <Badge tone={suggestion.verdict === 'PASS' ? 'accent' : 'warn'}>
+              {suggestion.verdict}
+            </Badge>
+          )}
         </div>
         {!isStudyCard ? (
           <Button
@@ -167,45 +163,47 @@ function SuggestionDiffCard({ suggestion }: { suggestion: CvSuggestion }) {
         ) : null}
       </header>
 
-      {suggestion.rationale ? (
-        <p className="m-0 font-sans text-xs leading-relaxed text-fg/90">{suggestion.rationale}</p>
+      {displayRationale ? (
+        <p className="m-0 whitespace-pre-wrap break-words [overflow-wrap:anywhere] font-sans text-xs leading-relaxed text-fg/90">
+          {displayRationale}
+        </p>
       ) : null}
 
       {isStudyCard ? (
-        suggestion.original.trim() ? (
-          <div className="border-2 border-border bg-bg p-3.5">
+        displayOriginal.trim() ? (
+          <div className="min-w-0 border-2 border-border bg-bg p-3.5">
             <p className="m-0 font-sans text-[11px] font-semibold uppercase tracking-wider text-muted">
               Related CV excerpt
             </p>
-            <p className="m-0 mt-2 font-sans text-xs leading-relaxed text-fg/85">
-              {suggestion.original}
+            <p className="m-0 mt-2 whitespace-pre-wrap break-words [overflow-wrap:anywhere] font-sans text-xs leading-relaxed text-fg/85">
+              {displayOriginal}
             </p>
           </div>
         ) : null
       ) : (
         <div className="grid grid-cols-1 gap-3 xl:grid-cols-2">
-          <div className="border-2 border-danger/40 bg-danger/10 p-3.5">
+          <div className="min-w-0 border-2 border-danger/40 bg-danger/10 p-3.5">
             <p className="m-0 font-sans text-[11px] font-semibold uppercase tracking-wider text-danger">
               Original (Before)
             </p>
-            <p className="m-0 mt-2 font-sans text-xs leading-relaxed text-fg/85">
-              {suggestion.original}
+            <p className="m-0 mt-2 whitespace-pre-wrap break-words [overflow-wrap:anywhere] font-sans text-xs leading-relaxed text-fg/85">
+              {displayOriginal}
             </p>
           </div>
 
-          <div className="border-2 border-green/40 bg-green/10 p-3.5">
+          <div className="min-w-0 border-2 border-green/40 bg-green/10 p-3.5">
             <p className="m-0 font-sans text-[11px] font-semibold uppercase tracking-wider text-green">
               Suggested Rewrite (After)
             </p>
-            <p className="m-0 mt-2 font-sans text-xs leading-relaxed text-fg">
-              {suggestion.rewritten}
+            <p className="m-0 mt-2 whitespace-pre-wrap break-words [overflow-wrap:anywhere] font-sans text-xs leading-relaxed text-fg">
+              {displayRewritten}
             </p>
           </div>
         </div>
       )}
 
       {suggestion.sources.length > 0 ? (
-        <div className="border-t-2 border-border pt-3">
+        <div className="min-w-0 border-t-2 border-border pt-3">
           <button
             type="button"
             aria-expanded={sourcesOpen}
@@ -220,18 +218,16 @@ function SuggestionDiffCard({ suggestion }: { suggestion: CvSuggestion }) {
               {suggestion.sources.map((src, idx) => (
                 <li
                   key={`${src.chunkId}-${idx}`}
-                  className="border-2 border-border bg-bg p-3 text-xs"
+                  className="min-w-0 border-2 border-border bg-bg p-3 text-xs"
                 >
-                  <p className="m-0 flex flex-wrap items-center gap-1.5">
+                  <p className="m-0 flex flex-wrap items-center gap-1.5 break-words [overflow-wrap:anywhere]">
                     <span className="font-semibold text-accent">{src.title}</span>
                     <span aria-hidden="true" className="text-muted">
                       /
                     </span>
                     <span className="font-mono text-[11px] text-muted">{src.headingPath}</span>
                   </p>
-                  {src.snippet ? (
-                    <p className="m-0 mt-1.5 font-sans text-xs text-fg/90">{src.snippet}</p>
-                  ) : null}
+                  {src.snippet ? <SourceSnippet snippet={src.snippet} /> : null}
                 </li>
               ))}
             </ul>
@@ -266,18 +262,33 @@ export function CvStudioPage() {
   const [jdText, setJdText] = useState('');
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
+  const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
+  const [deletingCv, setDeletingCv] = useState(false);
+  const [deleteCvError, setDeleteCvError] = useState<string | null>(null);
 
   const [suggestions, setSuggestions] = useState<CvSuggestion[]>([]);
+  const [hasRequestedSuggestions, setHasRequestedSuggestions] = useState(false);
   const [streaming, setStreaming] = useState(false);
   const [suggestError, setSuggestError] = useState<string | null>(null);
 
   const suggestAbortRef = useRef<AbortController | null>(null);
+  const suggestSeqRef = useRef(0);
   const uploadAbortRef = useRef<AbortController | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const fileReadSeqRef = useRef(0);
 
+  const cancelPendingSuggestions = () => {
+    suggestSeqRef.current += 1;
+    if (suggestAbortRef.current) {
+      suggestAbortRef.current.abort();
+      suggestAbortRef.current = null;
+    }
+    setStreaming(false);
+  };
+
   useEffect(() => {
     return () => {
+      suggestSeqRef.current += 1;
       suggestAbortRef.current?.abort();
       uploadAbortRef.current?.abort();
       fileReadSeqRef.current += 1;
@@ -286,6 +297,7 @@ export function CvStudioPage() {
 
   const handleFileChange = async (e: ChangeEvent<HTMLInputElement>) => {
     const readSeq = ++fileReadSeqRef.current;
+    cancelPendingSuggestions();
     const file = e.target.files?.[0] ?? null;
     if (!file) {
       setCvFile(null);
@@ -301,38 +313,86 @@ export function CvStudioPage() {
     }
 
     setUploadError(null);
-    setCvFile(file);
     if (!isBinaryCvFile(file) && typeof file.text === 'function') {
       try {
         const text = await file.text();
-        if (fileReadSeqRef.current === readSeq && text) {
+        if (fileReadSeqRef.current !== readSeq) return;
+        const lengthError = validateCvTextLength(text);
+        if (lengthError) {
+          setCvFile(null);
+          setUploadError(lengthError);
+          e.target.value = '';
+          return;
+        }
+        setCvFile(file);
+        if (text) {
           setCvText(text);
         }
       } catch {
-        // File will still be uploaded via { file } if text() fails.
+        setCvFile(file);
       }
     } else if (isBinaryCvFile(file)) {
+      setCvFile(file);
       setCvText('');
+    } else {
+      setCvFile(file);
     }
   };
 
   const handleUploadCv = async (e: FormEvent) => {
     e.preventDefault();
+    if (cvFile && !isBinaryCvFile(cvFile) && typeof cvFile.text === 'function') {
+      try {
+        const fileText = await cvFile.text();
+        const lengthError = validateCvTextLength(fileText);
+        if (lengthError) {
+          setUploadError(lengthError);
+          return;
+        }
+      } catch {
+        // Fall through to upload.
+      }
+    } else if (!cvFile) {
+      const lengthError = validateCvTextLength(cvText);
+      if (lengthError) {
+        setUploadError(lengthError);
+        return;
+      }
+    }
+
     uploadAbortRef.current?.abort();
+    cancelPendingSuggestions();
     const controller = new AbortController();
     uploadAbortRef.current = controller;
 
     setUploading(true);
     setUploadError(null);
+    setDeleteCvError(null);
     try {
       const payload = cvFile ? { file: cvFile } : { text: cvText };
       const updated = await api.cv.uploadCv(payload, { signal: controller.signal });
       if (!controller.signal.aborted) {
+        // Suggestions belong to the previous CV; a failed upload keeps them.
+        setSuggestions([]);
+        setHasRequestedSuggestions(false);
+        setSuggestError(null);
         queryClient.setQueryData(profileQueryKey, updated);
         setCvText('');
         setCvFile(null);
         if (fileInputRef.current) {
           fileInputRef.current.value = '';
+        }
+        try {
+          const refreshed = await api.cv.getProfile({
+            jdId: profile?.activeJd?.id,
+            jdTitle: profile?.activeJd?.title,
+            signal: controller.signal,
+          });
+          if (!controller.signal.aborted && refreshed) {
+            queryClient.setQueryData(profileQueryKey, refreshed);
+          }
+        } catch {
+          // Non-fatal: the newly uploaded CV profile is already shown.
         }
       }
     } catch (err) {
@@ -346,32 +406,99 @@ export function CvStudioPage() {
     }
   };
 
+  const handleDeleteAllCvs = async () => {
+    uploadAbortRef.current?.abort();
+    cancelPendingSuggestions();
+    setDeletingCv(true);
+    setDeleteCvError(null);
+    try {
+      const result = await api.cv.deleteAllCvs();
+      setSuggestions([]);
+      setHasRequestedSuggestions(false);
+      setSuggestError(null);
+      if (result.failedIds.length > 0) {
+        const prefix =
+          result.deletedCount > 0
+            ? `Deleted ${result.deletedCount} CV(s), but failed to delete ${result.failedIds.length} CV(s).`
+            : `Failed to delete ${result.failedIds.length} CV(s).`;
+        setDeleteCvError(result.errorMessage ? `${prefix} ${result.errorMessage}` : prefix);
+        setDeleteDialogOpen(false);
+        void refetchProfile();
+        return;
+      }
+      queryClient.setQueryData(profileQueryKey, null);
+      setCvText('');
+      setCvFile(null);
+      if (fileInputRef.current) {
+        fileInputRef.current.value = '';
+      }
+      setDeleteDialogOpen(false);
+    } catch (err) {
+      setDeleteCvError(describeError(err));
+      setDeleteDialogOpen(false);
+    } finally {
+      setDeletingCv(false);
+    }
+  };
+
   const handleSuggest = async () => {
+    const trimmedJd = jdText.trim();
+    const savedJd = profile?.activeJd;
+    const hasSavedCv = Boolean(profile?.id);
+    const hasJd = Boolean(trimmedJd || savedJd);
+    if (!hasSavedCv && !hasJd) {
+      setSuggestError(
+        'Bạn chưa lưu CV và chưa có mô tả công việc (JD). Hãy tải hoặc dán CV rồi bấm Save CV, sau đó dán JD trước khi yêu cầu gợi ý.',
+      );
+      return;
+    }
+    if (!hasSavedCv) {
+      setSuggestError(
+        'Bạn chưa lưu CV. Hãy tải tệp hoặc dán nội dung CV rồi bấm Save CV trước khi yêu cầu gợi ý.',
+      );
+      return;
+    }
+    if (!hasJd) {
+      setSuggestError(
+        'Bạn chưa có mô tả công việc (JD). Hãy dán JD (hoặc bấm Dùng JD mẫu) trước khi yêu cầu gợi ý.',
+      );
+      return;
+    }
+
+    const seq = ++suggestSeqRef.current;
     suggestAbortRef.current?.abort();
     const controller = new AbortController();
     suggestAbortRef.current = controller;
+    const isStale = () => controller.signal.aborted || suggestSeqRef.current !== seq;
 
     setSuggestions([]);
+    setHasRequestedSuggestions(false);
     setSuggestError(null);
     setStreaming(true);
 
     try {
-      let jdId: string | undefined;
-      if (jdText.trim()) {
-        const created = await api.cv.createJd(jdText.trim(), { signal: controller.signal });
-        if (controller.signal.aborted) return;
+      let jdId: string | undefined = savedJd?.id;
+      let jdTitle: string | undefined = savedJd?.title;
+      if (trimmedJd) {
+        const created = await api.cv.createJd(trimmedJd, { signal: controller.signal });
+        if (isStale()) return;
         jdId = created.jdId;
+        jdTitle = created.title;
       }
 
       for await (const item of api.cv.suggestImprovements({ jdId }, { signal: controller.signal })) {
-        if (controller.signal.aborted) break;
+        if (isStale()) break;
         setSuggestions((prev) => [...prev, item]);
       }
 
-      if (jdId && !controller.signal.aborted) {
+      if (!isStale()) {
+        setHasRequestedSuggestions(true);
+      }
+
+      if (jdId && !isStale()) {
         try {
-          const updatedProfile = await api.cv.getProfile({ jdId, signal: controller.signal });
-          if (!controller.signal.aborted) {
+          const updatedProfile = await api.cv.getProfile({ jdId, jdTitle, signal: controller.signal });
+          if (!isStale()) {
             queryClient.setQueryData(profileQueryKey, updatedProfile);
           }
         } catch {
@@ -379,11 +506,11 @@ export function CvStudioPage() {
         }
       }
     } catch (err) {
-      if (!controller.signal.aborted) {
+      if (!isStale()) {
         setSuggestError(describeError(err));
       }
     } finally {
-      if (!controller.signal.aborted) {
+      if (!isStale()) {
         setStreaming(false);
       }
     }
@@ -395,10 +522,11 @@ export function CvStudioPage() {
   const cvFormId = 'cv-studio-form';
   const hasCvInput = Boolean(cvFile || cvText.trim());
   const hasJdInput = Boolean(jdText.trim());
+  const savedJd = profile?.activeJd ?? null;
 
   return (
     <CandidateLayout>
-      <main className="flex flex-1 flex-col">
+      <main className="flex min-w-0 flex-1 flex-col">
         <div className="mx-auto w-full max-w-7xl flex-1 space-y-6 px-4 py-6 pb-24 sm:px-6 lg:py-8">
           <header className="flex flex-wrap items-end justify-between gap-4 border-b border-border pb-5">
             <div className="space-y-1">
@@ -417,9 +545,22 @@ export function CvStudioPage() {
               <div className="flex flex-wrap items-center gap-2">
                 <Badge tone="accent">{strongCount} strong</Badge>
                 <Badge tone={gapCount > 0 ? 'warn' : 'neutral'}>{gapCount} gaps</Badge>
+                <Button
+                  type="button"
+                  variant="danger"
+                  className="px-3 py-1 text-xs"
+                  onClick={() => {
+                    setDeleteCvError(null);
+                    setDeleteDialogOpen(true);
+                  }}
+                >
+                  Delete CV
+                </Button>
               </div>
             ) : null}
           </header>
+
+          {deleteCvError ? <ErrorBox message={deleteCvError} /> : null}
 
           <OnboardingGuide
             scope="cv"
@@ -457,7 +598,7 @@ export function CvStudioPage() {
 
             <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
               {/* Step 1: CV */}
-              <div className="cand-card space-y-4 p-5">
+              <div className="cand-card min-w-0 space-y-4 p-5">
                 <div className="space-y-0.5 border-b border-border pb-3">
                   <span className="text-[11px] font-semibold uppercase tracking-wider text-accent">
                     Bước 1
@@ -466,7 +607,7 @@ export function CvStudioPage() {
                     CV của bạn
                   </h2>
                   <p className="m-0 font-sans text-xs text-muted">
-                    Tải tệp .pdf / .docx (tối đa 5 MB) hoặc .txt / .md (tối đa 100 KB), hoặc dán trực tiếp nội dung CV.
+                    Tải tệp .pdf / .docx (tối đa 5 MB) hoặc .txt / .md (tối đa 50.000 ký tự), hoặc dán trực tiếp nội dung CV.
                   </p>
                 </div>
 
@@ -494,6 +635,7 @@ export function CvStudioPage() {
                   label={profile ? 'Update CV' : 'Upload CV'}
                   value={cvText}
                   onChange={(e) => {
+                    cancelPendingSuggestions();
                     setCvText(e.target.value);
                     if (cvFile) setCvFile(null);
                   }}
@@ -503,7 +645,7 @@ export function CvStudioPage() {
               </div>
 
               {/* Step 2: JD */}
-              <div className="cand-card flex flex-col justify-between space-y-4 p-5">
+              <div className="cand-card flex min-w-0 flex-col justify-between space-y-4 p-5">
                 <div className="space-y-4">
                   <div className="flex items-start justify-between gap-2 border-b border-border pb-3">
                     <div className="space-y-0.5">
@@ -521,16 +663,42 @@ export function CvStudioPage() {
                       type="button"
                       variant="ghost"
                       className="shrink-0 px-2.5 py-1 text-xs"
-                      onClick={() => setJdText(SAMPLE_JD)}
+                      onClick={() => {
+                        cancelPendingSuggestions();
+                        setJdText(SAMPLE_JD);
+                        setSuggestError(null);
+                      }}
                     >
                       Dùng JD mẫu
                     </Button>
                   </div>
 
+                  {savedJd && !hasJdInput ? (
+                    <div
+                      role="status"
+                      className="flex flex-wrap items-center justify-between gap-2 border-2 border-accent/40 bg-accent/10 px-3 py-2 text-xs text-fg"
+                    >
+                      <span>
+                        Using saved JD: <strong className="font-semibold">{savedJd.title}</strong>
+                      </span>
+                      <span className="text-[11px] text-muted">
+                        Paste a new JD below to replace it.
+                      </span>
+                    </div>
+                  ) : null}
+
                   <TextArea
-                    label="Target Job Description (required for suggestions)"
+                    label={
+                      savedJd && !hasJdInput
+                        ? 'Target Job Description (optional — paste to replace saved JD)'
+                        : 'Target Job Description (required for suggestions)'
+                    }
                     value={jdText}
-                    onChange={(e) => setJdText(e.target.value)}
+                    onChange={(e) => {
+                      cancelPendingSuggestions();
+                      setJdText(e.target.value);
+                      if (suggestError) setSuggestError(null);
+                    }}
                     rows={8}
                     placeholder="Paste a target job description to analyze gaps and generate rewrite suggestions..."
                   />
@@ -548,7 +716,7 @@ export function CvStudioPage() {
             className="grid grid-cols-1 items-start gap-6 lg:grid-cols-12"
           >
             {/* Left pane: Skill Matrix + Missing Gaps */}
-            <div className="space-y-6 lg:col-span-5">
+            <div className="min-w-0 space-y-6 lg:col-span-5">
 
               {/* Extracted Skill Matrix */}
               <section aria-label="Skill Matrix" className="px-card space-y-4 p-5">
@@ -572,9 +740,9 @@ export function CvStudioPage() {
                     {profile.skills.map((s) => (
                       <div
                         key={s.skillId}
-                        className={`flex items-center justify-between gap-2 border-2 px-3 py-2.5 ${SKILL_CARD_STYLE[s.level]}`}
+                        className={`flex min-w-0 flex-wrap items-start justify-between gap-2 border-2 px-3 py-2.5 ${SKILL_CARD_STYLE[s.level]}`}
                       >
-                        <span className="truncate font-mono text-xs font-medium text-fg">
+                        <span className="min-w-0 break-words font-mono text-xs font-medium text-fg">
                           {s.skillId}
                         </span>
                         <Badge tone={SKILL_BADGE_TONE[s.level]}>{s.level}</Badge>
@@ -606,7 +774,7 @@ export function CvStudioPage() {
                           aria-hidden="true"
                           className="inline-block h-2 w-2 shrink-0 bg-warn"
                         />
-                        <span className="font-mono text-xs">{gap}</span>
+                        <span className="min-w-0 break-words font-mono text-xs">{gap}</span>
                       </li>
                     ))}
                   </ul>
@@ -617,7 +785,7 @@ export function CvStudioPage() {
             {/* Right pane: Side-by-Side Diff Review Board */}
             <section
               aria-label="Side-by-side diff review board"
-              className="space-y-4 lg:col-span-7"
+              className="min-w-0 space-y-4 lg:col-span-7"
             >
               <div className="px-card flex flex-wrap items-center justify-between gap-3 p-5">
                 <div className="space-y-0.5">
@@ -639,7 +807,9 @@ export function CvStudioPage() {
                 </Button>
               </div>
 
-              {suggestError ? <ErrorBox message={suggestError} /> : null}
+              {suggestError ? (
+                <ErrorBox message={suggestError} onRetry={() => void handleSuggest()} />
+              ) : null}
 
               <div aria-live="polite" className="space-y-4">
                 {suggestions.length > 0 ? (
@@ -649,6 +819,13 @@ export function CvStudioPage() {
                 ) : streaming ? (
                   <div className="px-card py-12 text-center">
                     <AsciiSpinner label="Generating rewrite suggestions" />
+                  </div>
+                ) : hasRequestedSuggestions && !suggestError ? (
+                  <div className="px-card p-8">
+                    <EmptyState
+                      title="Chưa có gợi ý nào cho mô tả công việc này"
+                      hint="Có thể mô tả công việc chưa nêu kỹ năng nào có trong ngân hàng câu hỏi, hoặc CV chưa có đoạn nào phù hợp để viết lại. Hãy dán mô tả công việc nêu rõ các công nghệ cụ thể (ví dụ: Go, PostgreSQL, React) rồi thử lại."
+                    />
                   </div>
                 ) : (
                   <div className="px-card p-8">
@@ -670,8 +847,13 @@ export function CvStudioPage() {
               <Badge tone={hasCvInput || profile ? 'accent' : 'neutral'}>
                 CV: {hasCvInput ? 'Sẵn sàng' : profile ? 'Đã lưu' : 'Chưa nhập'}
               </Badge>
-              <Badge tone={hasJdInput ? 'accent' : 'neutral'}>
-                JD: {hasJdInput ? 'Đã nhập' : 'Cần cho gợi ý'}
+              <Badge tone={hasJdInput || savedJd ? 'accent' : 'neutral'}>
+                JD:{' '}
+                {hasJdInput
+                  ? 'Ready'
+                  : savedJd
+                    ? `Using saved (${savedJd.title})`
+                    : 'Required for suggestions'}
               </Badge>
             </div>
             <Button
@@ -685,6 +867,49 @@ export function CvStudioPage() {
             </Button>
           </div>
         </div>
+        {deleteDialogOpen ? (
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center bg-bg/80 p-4 backdrop-blur-xs"
+            role="presentation"
+          >
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="delete-cv-dialog-title"
+              className="px-card w-full max-w-md space-y-4 border-danger/60 p-6"
+            >
+              <div className="space-y-1.5">
+                <h2
+                  id="delete-cv-dialog-title"
+                  className="m-0 font-sans text-base font-semibold text-danger"
+                >
+                  Delete all stored CVs?
+                </h2>
+                <p className="m-0 font-sans text-xs leading-relaxed text-fg/90">
+                  This permanently removes all of your uploaded CVs, extracted skills, and CV suggestions. Your finished interview reports will stay.
+                </p>
+              </div>
+              <div className="flex items-center justify-end gap-2 pt-2">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  disabled={deletingCv}
+                  onClick={() => setDeleteDialogOpen(false)}
+                >
+                  Cancel
+                </Button>
+                <Button
+                  type="button"
+                  variant="danger"
+                  loading={deletingCv}
+                  onClick={() => void handleDeleteAllCvs()}
+                >
+                  Delete CV
+                </Button>
+              </div>
+            </div>
+          </div>
+        ) : null}
       </main>
     </CandidateLayout>
   );

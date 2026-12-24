@@ -1,5 +1,5 @@
 import { Code, ConnectError, createClient, type Client, type Transport } from '@connectrpc/connect';
-import { GuardVerdict, NuggetLabel, type NuggetEvidence } from '../../gen/common/common_pb';
+import { GuardVerdict, NuggetLabel, PolicyAction, type NuggetEvidence } from '../../gen/common/common_pb';
 import { CvFileFormat, CvService } from '../../gen/cv/cv_service_pb';
 import {
   InterviewService,
@@ -14,9 +14,11 @@ import { call } from './errors';
 import {
   ADMIN_STATUS_TO_PROTO,
   REPORT_VIEW_TO_PROTO,
+  extractJdTitle,
   fallbackSessionTitle,
   readSessionMaxTurns,
   readSessionMeta,
+  sessionMetaFromJdTitle,
   toAdminReport,
   toAdminSessionSummary,
   toCard,
@@ -37,15 +39,20 @@ const NUGGET_TAG: Partial<Record<NuggetLabel, string>> = {
   [NuggetLabel.PARTIAL]: 'PARTIAL',
   [NuggetLabel.MISSING]: 'MISSING',
   [NuggetLabel.CONTRADICTED]: 'CONTRADICTED',
-  [NuggetLabel.OUT_OF_EVIDENCE]: 'OUT_OF_EVIDENCE',
+  [NuggetLabel.OUT_OF_EVIDENCE]: 'NOT IN SOURCES',
 };
 
 const GUARD_NOTICE: Partial<Record<GuardVerdict, string>> = {
-  [GuardVerdict.TOO_SHORT]: 'Answer was too short to evaluate thoroughly.',
-  [GuardVerdict.TOO_LONG]: 'Answer exceeded the maximum length.',
-  [GuardVerdict.OFF_TOPIC]: 'Answer was off-topic for the current question.',
-  [GuardVerdict.INJECTION]: 'Answer was flagged by the input safety guard.',
+  [GuardVerdict.TOO_SHORT]: 'Câu trả lời quá ngắn để đánh giá đầy đủ. Vui lòng trình bày chi tiết hơn.',
+  [GuardVerdict.TOO_LONG]: 'Câu trả lời quá dài (giới hạn tối đa 800 từ). Vui lòng rút gọn rồi gửi lại.',
+  [GuardVerdict.OFF_TOPIC]: 'Câu trả lời chưa đúng trọng tâm câu hỏi hiện tại.',
+  [GuardVerdict.INJECTION]: 'Câu trả lời bị bộ lọc an toàn chặn.',
 };
+
+const TOO_SHORT_UNBROKEN_NOTICE =
+  'Không thể đọc câu trả lời vì có đoạn dài hơn 200 ký tự liền nhau không có dấu cách. Vui lòng tách từ bằng dấu cách và gửi lại.';
+
+const UNBROKEN_RUN_RE = /\S{201,}/;
 
 function isGuardBlocked(res: SubmitAnswerResponse): boolean {
   const verdict =
@@ -55,9 +62,16 @@ function isGuardBlocked(res: SubmitAnswerResponse): boolean {
   return verdict !== GuardVerdict.UNSPECIFIED && verdict !== GuardVerdict.PASS;
 }
 
-function formatTurnFeedback(res: SubmitAnswerResponse): string {
+function formatTurnFeedback(res: SubmitAnswerResponse, submittedAnswer = ''): string {
   const lines: string[] = [];
-  const guardMsg = GUARD_NOTICE[res.guardVerdict] ?? GUARD_NOTICE[res.grading?.guardVerdict ?? GuardVerdict.UNSPECIFIED];
+  const verdict =
+    res.guardVerdict !== GuardVerdict.UNSPECIFIED
+      ? res.guardVerdict
+      : (res.grading?.guardVerdict ?? GuardVerdict.UNSPECIFIED);
+  const guardMsg =
+    verdict === GuardVerdict.TOO_SHORT && UNBROKEN_RUN_RE.test(submittedAnswer)
+      ? TOO_SHORT_UNBROKEN_NOTICE
+      : GUARD_NOTICE[verdict];
   if (guardMsg) lines.push(guardMsg);
   const nuggets: NuggetEvidence[] = res.grading?.nuggets ?? [];
   for (const n of nuggets) {
@@ -76,17 +90,62 @@ export function createGrpcInterview(transport: Transport): InterviewApi {
   const cvClient: Client<typeof CvService> = createClient(CvService, transport);
 
   const openingCards = new Map<string, Card>();
-  const pendingTurnEvents = new Map<string, { res: SubmitAnswerResponse; turnNo: number }>();
-  const turnCounters = new Map<string, number>();
+  const pendingTurnEvents = new Map<string, { res: SubmitAnswerResponse; turnNo: number; answer: string }>();
+  const sendCounters = new Map<string, number>();
+  const countedTurns = new Map<string, number>();
+  const serverMaxTurns = new Map<string, number>();
 
-  function firstLineOf(text: string | undefined): string {
-    return (
-      text
-        ?.split('\n')
-        .map((line) => line.trim())
-        .find(Boolean)
-        ?.slice(0, 80) ?? ''
-    );
+  async function lookupMaxTurnsFromList(sessionId: string, signal?: AbortSignal): Promise<number> {
+    if (serverMaxTurns.has(sessionId)) return serverMaxTurns.get(sessionId) ?? 0;
+    try {
+      let cursor = '';
+      for (let page = 0; page < 5; page += 1) {
+        const res = await client.listSessions(
+          { page: pageRequest(DEFAULT_PAGE_SIZE, cursor) },
+          { signal },
+        );
+        for (const s of res.sessions) {
+          serverMaxTurns.set(s.sessionId, typeof s.maxTurns === 'number' && s.maxTurns > 0 ? s.maxTurns : 0);
+        }
+        if (serverMaxTurns.has(sessionId)) {
+          return serverMaxTurns.get(sessionId) ?? 0;
+        }
+        const next = nextPageToken(res.page);
+        if (!next) break;
+        cursor = next;
+      }
+    } catch {
+      // Tolerate list lookup failure.
+    }
+    serverMaxTurns.set(sessionId, 0);
+    return 0;
+  }
+
+  async function fetchAllJdTitles(signal?: AbortSignal): Promise<Map<string, string>> {
+    const titles = new Map<string, string>();
+    try {
+      let cursor = '';
+      for (;;) {
+        const res = await cvClient.listJds({ page: pageRequest(DEFAULT_PAGE_SIZE, cursor) }, { signal });
+        for (const jd of res.jds) {
+          if (jd.jdId && jd.title) {
+            titles.set(jd.jdId, jd.title);
+          }
+        }
+        const next = nextPageToken(res.page);
+        if (!next) break;
+        cursor = next;
+      }
+    } catch {
+      // Tolerate JD lookup failures; callers fall back to stored meta or local date title.
+    }
+    return titles;
+  }
+
+  async function resolveJdTitle(jdId: string | undefined, signal?: AbortSignal): Promise<string | undefined> {
+    if (!jdId) return undefined;
+    const titles = await fetchAllJdTitles(signal);
+    return titles.get(jdId);
   }
 
   async function findLatestRealCvId(signal?: AbortSignal): Promise<string> {
@@ -115,10 +174,8 @@ export function createGrpcInterview(transport: Transport): InterviewApi {
     if (input.mode === 'PERSONALIZED') {
       throw new ApiError('INVALID_ARGUMENT', 'Chế độ PERSONALIZED cần có CV.');
     }
-    const fallbackText =
-      input.mode === 'TOPIC' && input.topic?.trim() ? input.topic.trim() : 'No CV provided';
     const up = await cvClient.uploadCv(
-      { format: CvFileFormat.TEXT, rawText: fallbackText, label: AUTO_PROFILE_LABEL },
+      { format: CvFileFormat.TEXT, rawText: 'No CV provided', label: AUTO_PROFILE_LABEL },
       { signal },
     );
     return up.cvId;
@@ -134,7 +191,7 @@ export function createGrpcInterview(transport: Transport): InterviewApi {
       return jd.jdId;
     }
     const rawText = input.jobDescription?.trim() || '';
-    const title = firstLineOf(rawText) || 'Job Description';
+    const title = extractJdTitle(rawText) || 'Job Description';
     const jd = await cvClient.createJd({ title, rawText }, { signal });
     return jd.jdId;
   }
@@ -144,29 +201,30 @@ export function createGrpcInterview(transport: Transport): InterviewApi {
       call(async () => {
         const signal = opts?.signal;
         const [cvId, jdId] = await Promise.all([ensureCvId(input, signal), ensureJdId(input, signal)]);
+        const maxTurns = input.maxTurns && input.maxTurns > 0 ? input.maxTurns : 0;
         let res;
         try {
-          res = await client.startSession({ cvId, jdId }, { signal });
+          res = await client.startSession({ cvId, jdId, turnLimit: maxTurns }, { signal });
         } catch (err) {
           const connectErr = ConnectError.from(err);
           if (connectErr.code === Code.FailedPrecondition) {
-            const detail = connectErr.rawMessage.trim();
-            const message = detail
-              ? `Chủ đề này chưa có câu hỏi trong ngân hàng: ${detail}. Hãy chọn chủ đề khác.`
-              : 'Chủ đề này chưa có câu hỏi trong ngân hàng. Hãy chọn chủ đề khác.';
+            const message =
+              input.mode === 'JD' || input.mode === 'PERSONALIZED'
+                ? 'Không tìm thấy kỹ năng nào trong mô tả công việc khớp với ngân hàng câu hỏi. Hãy dán mô tả công việc nêu rõ các công nghệ cụ thể hoặc chuyển sang chế độ TOPIC.'
+                : 'Chủ đề này chưa có câu hỏi trong ngân hàng. Hãy chọn chủ đề khác.';
             throw new ApiError('INVALID_ARGUMENT', message);
           }
           throw err;
         }
         const firstCard = res.firstQuestion ? toCard(res.firstQuestion) : undefined;
         if (firstCard) openingCards.set(res.sessionId, firstCard);
-        turnCounters.set(res.sessionId, 0);
+        sendCounters.set(res.sessionId, 0);
+        countedTurns.set(res.sessionId, 0);
         const now = new Date().toISOString();
         const title =
           input.mode === 'TOPIC'
             ? input.topic?.trim() || fallbackSessionTitle(now)
-            : firstLineOf(input.jobDescription) || fallbackSessionTitle(now);
-        const maxTurns = input.maxTurns && input.maxTurns > 0 ? input.maxTurns : 0;
+            : extractJdTitle(input.jobDescription) || fallbackSessionTitle(now);
         writeSessionMeta(res.sessionId, { mode: input.mode, title });
         if (maxTurns > 0) writeSessionMaxTurns(res.sessionId, maxTurns);
         return {
@@ -187,20 +245,24 @@ export function createGrpcInterview(transport: Transport): InterviewApi {
         const res = await client.getSession({ sessionId }, { signal: opts?.signal });
         const id = res.sessionId || sessionId;
         const startedAt = timestampToIso(res.startedAt);
+        const jdTitle = await resolveJdTitle(res.jdId, opts?.signal);
+        const serverMeta = sessionMetaFromJdTitle(jdTitle);
         const meta = readSessionMeta(id);
-        turnCounters.set(id, Math.max(turnCounters.get(id) ?? 0, res.turnCount));
+        sendCounters.set(id, Math.max(sendCounters.get(id) ?? 0, res.turnCount));
+        countedTurns.set(id, res.turnCount);
+        const maxTurns = serverMaxTurns.get(id) || readSessionMaxTurns(id);
         const session: Session = {
           id,
-          mode: meta?.mode,
+          mode: serverMeta?.mode ?? meta?.mode,
           status: res.status === PbSessionStatus.COMPLETED ? 'COMPLETED' : 'IN_PROGRESS',
-          title: meta?.title || fallbackSessionTitle(startedAt),
-          maxTurns: readSessionMaxTurns(id),
+          title: serverMeta?.title || meta?.title || fallbackSessionTitle(startedAt),
+          maxTurns,
           turnsAsked: res.turnCount,
           stateVersion: res.turnCount + 1,
           createdAt: startedAt,
         };
         const firstCard = cached ?? (res.currentQuestion ? toCard(res.currentQuestion) : undefined);
-        if (!firstCard) throw new ApiError('NOT_FOUND', 'No opening question available for this session.');
+        if (!firstCard) throw new ApiError('NOT_FOUND', 'Không có câu hỏi mở đầu cho phiên này.');
         openingCards.delete(sessionId);
         return { session, firstCard };
       }),
@@ -215,9 +277,13 @@ export function createGrpcInterview(transport: Transport): InterviewApi {
           { sessionId: input.sessionId, answerText: input.answer, requestId },
           { signal: opts?.signal },
         );
-        const turnNo = (turnCounters.get(input.sessionId) ?? 0) + 1;
-        turnCounters.set(input.sessionId, turnNo);
-        pendingTurnEvents.set(`${input.sessionId}:${turnNo}`, { res, turnNo });
+        const turnNo = (sendCounters.get(input.sessionId) ?? 0) + 1;
+        sendCounters.set(input.sessionId, turnNo);
+        const repeat = res.nextQuestion?.policyAction === PolicyAction.REPEAT;
+        if (!repeat) {
+          countedTurns.set(input.sessionId, (countedTurns.get(input.sessionId) ?? 0) + 1);
+        }
+        pendingTurnEvents.set(`${input.sessionId}:${turnNo}`, { res, turnNo, answer: input.answer });
         return { turnNo };
       }),
 
@@ -226,32 +292,33 @@ export function createGrpcInterview(transport: Transport): InterviewApi {
       const entry = pendingTurnEvents.get(key);
       pendingTurnEvents.delete(key);
       if (!entry) return;
-      const { res, turnNo } = entry;
-      const feedback = formatTurnFeedback(res);
+      const { res, turnNo, answer } = entry;
+      const feedback = formatTurnFeedback(res, answer);
       if (feedback) {
         yield { type: 'feedback_delta', text: feedback };
       }
       const guardBlocked = isGuardBlocked(res);
-      const hasGradedNuggets = (res.grading?.nuggets?.length ?? 0) > 0;
+      const repeat = res.nextQuestion?.policyAction === PolicyAction.REPEAT;
       const action = res.isCompleted
         ? 'stop'
         : res.nextQuestion
           ? toNextAction(res.nextQuestion.policyAction)
           : 'advance';
       const score =
-        (!guardBlocked || hasGradedNuggets) && res.grading?.updatedScore
+        !guardBlocked && res.grading?.updatedScore
           ? toScorePercent(res.grading.updatedScore.mean)
           : undefined;
       const sources = (res.grading?.retrievedSources ?? []).map(toSource);
       yield {
         type: 'next',
         action,
-        reason: res.isCompleted ? 'Session completed.' : `Next action: ${action}`,
+        reason: res.isCompleted ? 'Phiên phỏng vấn đã kết thúc.' : `Next action: ${action}`,
         card: res.nextQuestion ? toCard(res.nextQuestion) : undefined,
         stateVersion: turnNo + 1,
         score,
         sources,
         guardBlocked,
+        repeat,
       };
     },
 
@@ -265,8 +332,8 @@ export function createGrpcInterview(transport: Transport): InterviewApi {
           mode: meta?.mode,
           status: 'COMPLETED',
           title: meta?.title || fallbackSessionTitle(now),
-          maxTurns: readSessionMaxTurns(sessionId),
-          turnsAsked: turnCounters.get(sessionId) ?? 0,
+          maxTurns: serverMaxTurns.get(sessionId) || readSessionMaxTurns(sessionId),
+          turnsAsked: countedTurns.get(sessionId) ?? 0,
           stateVersion: 0,
           createdAt: now,
         };
@@ -277,14 +344,23 @@ export function createGrpcInterview(transport: Transport): InterviewApi {
         const res = await client.getSession({ sessionId }, { signal: opts?.signal });
         const id = res.sessionId || sessionId;
         const startedAt = timestampToIso(res.startedAt);
+        const jdTitle = await resolveJdTitle(res.jdId, opts?.signal);
+        const serverMeta = sessionMetaFromJdTitle(jdTitle);
         const meta = readSessionMeta(id);
-        turnCounters.set(id, Math.max(turnCounters.get(id) ?? 0, res.turnCount));
+        sendCounters.set(id, Math.max(sendCounters.get(id) ?? 0, res.turnCount));
+        countedTurns.set(id, res.turnCount);
+        const storedMaxTurns = readSessionMaxTurns(id);
+        const maxTurns = serverMaxTurns.has(id)
+          ? (serverMaxTurns.get(id) || storedMaxTurns)
+          : storedMaxTurns > 0
+            ? storedMaxTurns
+            : await lookupMaxTurnsFromList(id, opts?.signal);
         const session: Session = {
           id,
-          mode: meta?.mode,
+          mode: serverMeta?.mode ?? meta?.mode,
           status: res.status === PbSessionStatus.COMPLETED ? 'COMPLETED' : 'IN_PROGRESS',
-          title: meta?.title || fallbackSessionTitle(startedAt),
-          maxTurns: readSessionMaxTurns(id),
+          title: serverMeta?.title || meta?.title || fallbackSessionTitle(startedAt),
+          maxTurns,
           turnsAsked: res.turnCount,
           stateVersion: res.turnCount + 1,
           createdAt: startedAt,
@@ -302,8 +378,14 @@ export function createGrpcInterview(transport: Transport): InterviewApi {
           { page: pageRequest(input?.pageSize ?? DEFAULT_PAGE_SIZE, input?.cursor ?? '') },
           { signal: opts?.signal },
         );
+        const jdTitles = res.sessions.some((s) => Boolean(s.jdId))
+          ? await fetchAllJdTitles(opts?.signal)
+          : new Map<string, string>();
+        for (const s of res.sessions) {
+          serverMaxTurns.set(s.sessionId, typeof s.maxTurns === 'number' && s.maxTurns > 0 ? s.maxTurns : 0);
+        }
         return {
-          items: res.sessions.map(toSession),
+          items: res.sessions.map((s) => toSession(s, s.jdId ? jdTitles.get(s.jdId) : undefined)),
           nextCursor: nextPageToken(res.page),
         };
       }),
@@ -311,7 +393,7 @@ export function createGrpcInterview(transport: Transport): InterviewApi {
     getReport: (sessionId, opts) =>
       call(async () => {
         const res = await client.getReport({ sessionId }, { signal: opts?.signal });
-        if (!res.report) throw new ApiError('NOT_FOUND', 'Report not available for this session.');
+        if (!res.report) throw new ApiError('NOT_FOUND', 'Chưa có báo cáo cho phiên này.');
         return toReport(res.report);
       }),
   };
@@ -346,7 +428,7 @@ export function createGrpcAdminSessions(transport: Transport): AdminSessionsApi 
           { sessionId: input.sessionId, view: REPORT_VIEW_TO_PROTO[input.view] },
           { signal: opts?.signal },
         );
-        if (!res.report) throw new ApiError('NOT_FOUND', 'Report not available for this session.');
+        if (!res.report) throw new ApiError('NOT_FOUND', 'Chưa có báo cáo cho phiên này.');
         return toAdminReport(res.report, res.view, input.view);
       }),
   };

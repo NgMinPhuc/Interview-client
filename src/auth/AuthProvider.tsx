@@ -3,7 +3,9 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { useApi, useTokenStore } from '../api/ApiProvider';
 import { isApiError, type ApiErrorCode } from '../api/errors';
 import type { RegisterInput } from '../api/ports';
+import type { RefreshOutcome } from '../api/tokenStore';
 import type { AuthTokens, User } from '../api/types';
+import { clearAllAnswerDrafts } from './draftStorage';
 
 export type AuthStatus = 'loading' | 'authenticated' | 'anonymous';
 
@@ -12,6 +14,8 @@ export interface AuthContextValue {
   status: AuthStatus;
   accountDeleted: boolean;
   clearAccountDeleted: () => void;
+  authNotice: string | null;
+  clearAuthNotice: () => void;
   login: (email: string, password: string) => Promise<void>;
   register: (input: RegisterInput) => Promise<void>;
   logout: () => Promise<void>;
@@ -79,11 +83,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [status, setStatus] = useState<AuthStatus>('loading');
   const [expiresAt, setExpiresAt] = useState<number | null>(null);
   const [accountDeleted, setAccountDeleted] = useState(false);
+  const [authNotice, setAuthNotice] = useState<string | null>(null);
   // Shared across React StrictMode's double effect: refresh tokens are single-use.
   const bootstrapRef = useRef<Promise<User | null> | null>(null);
+  const refreshInFlightRef = useRef<Promise<RefreshOutcome> | null>(null);
 
   const clearAccountDeleted = useCallback(() => {
     setAccountDeleted(false);
+  }, []);
+
+  const clearAuthNotice = useCallback(() => {
+    setAuthNotice(null);
   }, []);
 
   const applyTokens = useCallback(
@@ -102,24 +112,63 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setStatus('anonymous');
   }, [applyTokens, queryClient]);
 
+  const trySharedRefresh = useCallback(async (): Promise<RefreshOutcome> => {
+    if (refreshInFlightRef.current) return refreshInFlightRef.current;
+    const promise = (async (): Promise<RefreshOutcome> => {
+      const refreshToken = tokenStore.get()?.refreshToken ?? readRefreshToken();
+      if (!refreshToken) return 'fatal';
+      try {
+        const tokens = await api.auth.refresh(refreshToken);
+        applyTokens(tokens);
+        return 'refreshed';
+      } catch (err) {
+        return isFatalAuthError(err) ? 'fatal' : 'transient';
+      } finally {
+        refreshInFlightRef.current = null;
+      }
+    })();
+    refreshInFlightRef.current = promise;
+    return promise;
+  }, [api, applyTokens, tokenStore]);
+
+  const handleAuthExpired = useCallback(() => {
+    clearSession();
+    setAuthNotice('Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.');
+  }, [clearSession]);
+
+  useEffect(() => {
+    tokenStore.setAuthHandlers?.({
+      refresh: trySharedRefresh,
+      onAuthExpired: handleAuthExpired,
+    });
+    return () => {
+      tokenStore.setAuthHandlers?.(null);
+    };
+  }, [tokenStore, trySharedRefresh, handleAuthExpired]);
+
   useEffect(() => {
     let cancelled = false;
     bootstrapRef.current ??= (async () => {
       for (let attempt = 0; attempt < BOOTSTRAP_MAX_ATTEMPTS; attempt++) {
-        // Re-read each time: a refresh that succeeded before getMe failed has rotated the token.
         const refreshToken = readRefreshToken();
         if (!refreshToken) return null;
-        try {
-          applyTokens(await api.auth.refresh(refreshToken));
-          return await api.auth.getMe();
-        } catch (err) {
-          if (isFatalAuthError(err)) {
-            applyTokens(null);
-            return null;
+        const outcome = await trySharedRefresh();
+        if (outcome === 'fatal') {
+          applyTokens(null);
+          return null;
+        }
+        if (outcome === 'refreshed') {
+          try {
+            return await api.auth.getMe();
+          } catch (err) {
+            if (isFatalAuthError(err)) {
+              applyTokens(null);
+              return null;
+            }
           }
-          if (attempt < BOOTSTRAP_MAX_ATTEMPTS - 1) {
-            await sleep(BOOTSTRAP_BASE_DELAY_MS * 2 ** attempt);
-          }
+        }
+        if (attempt < BOOTSTRAP_MAX_ATTEMPTS - 1) {
+          await sleep(BOOTSTRAP_BASE_DELAY_MS * 2 ** attempt);
         }
       }
       // Transient failure after retries: preserve refresh token in storage.
@@ -135,7 +184,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => {
       cancelled = true;
     };
-  }, [api, applyTokens, tokenStore]);
+  }, [api, applyTokens, tokenStore, trySharedRefresh]);
 
   useEffect(() => {
     if (expiresAt === null) return;
@@ -145,25 +194,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     const schedule = (delayMs: number) => {
       timer = setTimeout(() => {
-        const refreshToken = tokenStore.get()?.refreshToken ?? readRefreshToken();
-        if (!refreshToken) return;
-        api.auth.refresh(refreshToken).then(
-          (tokens) => {
-            if (cancelled) return;
+        void trySharedRefresh().then((outcome) => {
+          if (cancelled) return;
+          if (outcome === 'refreshed') {
             retryAttempt = 0;
-            applyTokens(tokens);
-          },
-          (err) => {
-            if (cancelled) return;
-            if (isFatalAuthError(err)) {
-              clearSession();
-              return;
-            }
-            const backoff = Math.min(REFRESH_RETRY_BASE_MS * 2 ** retryAttempt, REFRESH_RETRY_MAX_MS);
-            retryAttempt += 1;
-            schedule(backoff);
-          },
-        );
+            return;
+          }
+          if (outcome === 'fatal') {
+            clearSession();
+            return;
+          }
+          const backoff = Math.min(REFRESH_RETRY_BASE_MS * 2 ** retryAttempt, REFRESH_RETRY_MAX_MS);
+          retryAttempt += 1;
+          schedule(backoff);
+        });
       }, delayMs);
     };
 
@@ -173,12 +217,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       cancelled = true;
       if (timer !== null) clearTimeout(timer);
     };
-  }, [expiresAt, api, tokenStore, applyTokens, clearSession]);
+  }, [expiresAt, trySharedRefresh, clearSession]);
 
   const login = useCallback(
     async (email: string, password: string) => {
       const result = await api.auth.login(email, password);
       setAccountDeleted(false);
+      setAuthNotice(null);
       applyTokens(result.tokens);
       setUser(result.user);
       setStatus('authenticated');
@@ -190,6 +235,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     async (input: RegisterInput) => {
       const result = await api.auth.register(input);
       setAccountDeleted(false);
+      setAuthNotice(null);
       applyTokens(result.tokens);
       setUser(result.user);
       setStatus('authenticated');
@@ -199,6 +245,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const logout = useCallback(async () => {
     const tokens = tokenStore.get();
+    clearAllAnswerDrafts();
     clearSession();
     if (tokens) {
       try {
@@ -221,6 +268,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const deleteAccount = useCallback(
     async (password: string, onDeleted?: () => void) => {
       await api.auth.deleteAccount(password);
+      clearAllAnswerDrafts();
       setAccountDeleted(true);
       clearSession();
       onDeleted?.();
@@ -229,8 +277,32 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 
   const value = useMemo(
-    () => ({ user, status, accountDeleted, clearAccountDeleted, login, register, logout, updateProfile, deleteAccount }),
-    [user, status, accountDeleted, clearAccountDeleted, login, register, logout, updateProfile, deleteAccount],
+    () => ({
+      user,
+      status,
+      accountDeleted,
+      clearAccountDeleted,
+      authNotice,
+      clearAuthNotice,
+      login,
+      register,
+      logout,
+      updateProfile,
+      deleteAccount,
+    }),
+    [
+      user,
+      status,
+      accountDeleted,
+      clearAccountDeleted,
+      authNotice,
+      clearAuthNotice,
+      login,
+      register,
+      logout,
+      updateProfile,
+      deleteAccount,
+    ],
   );
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

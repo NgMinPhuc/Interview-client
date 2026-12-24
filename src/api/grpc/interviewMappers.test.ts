@@ -19,6 +19,7 @@ import {
   SessionSummarySchema,
 } from '../../gen/interview/interview_pb';
 import {
+  extractJdTitle,
   toBuildJob,
   toCard,
   toCvSuggestion,
@@ -174,5 +175,76 @@ describe('ai admin mappers', () => {
     const running = create(GetBuildJobResponseSchema, { status: BuildJobStatus.RUNNING, totalItems: 4, processedItems: 2 });
     expect(toBuildJob(running).progress).toBe(0.5);
     expect(toBuildJob(create(GetBuildJobResponseSchema, { status: BuildJobStatus.RUNNING })).progress).toBe(0);
+  });
+});
+
+describe('extractJdTitle', () => {
+  it('prefers explicitly labelled lines in English and Vietnamese', () => {
+    const enJd = 'Who we are\nAcme builds cloud tools.\nPosition: Staff Platform Engineer\nRequirements:\n- Go';
+    expect(extractJdTitle(enJd)).toBe('Staff Platform Engineer');
+
+    const enTitle = 'About Us\nJob title: Frontend Architect\nWe build web apps.';
+    expect(extractJdTitle(enTitle)).toBe('Frontend Architect');
+
+    const vnJd = 'Mô tả công việc\nCông ty phát triển sản phẩm tài chính.\nVị trí: Kỹ sư Backend Go\nYêu cầu:';
+    expect(extractJdTitle(vnJd)).toBe('Kỹ sư Backend Go');
+  });
+
+  it('skips section headings and company intro sentences to find a title line', () => {
+    const jd = [
+      'Who we are',
+      'About Acme',
+      'Acme is a global leader in distributed databases and analytics platforms.',
+      'Senior Data Engineer',
+      'Requirements:',
+    ].join('\n');
+    expect(extractJdTitle(jd)).toBe('Senior Data Engineer');
+
+    const vnJd = ['Mô tả công việc', 'Kỹ sư Phần mềm Fullstack', 'Yêu cầu công việc:'].join('\n');
+    expect(extractJdTitle(vnJd)).toBe('Kỹ sư Phần mềm Fullstack');
+  });
+
+  it('returns empty string when only headings and prose sentences exist', () => {
+    const proseOnly = [
+      'Who we are',
+      'We are building the next generation of developer tools for modern teams.',
+      'About the Role',
+      'You will design scalable services in Go and PostgreSQL.',
+    ].join('\n');
+    expect(extractJdTitle(proseOnly)).toBe('');
+    expect(extractJdTitle('')).toBe('');
+    expect(extractJdTitle(undefined)).toBe('');
+  });
+
+  it.each([
+    ['[Senior Java Developer]', 'Senior Java Developer'],
+    ['Hiring Manager', 'Hiring Manager'],
+    ['Chuyên viên tuyển dụng IT', 'Chuyên viên tuyển dụng IT'],
+  ])('keeps the title %s', (line, title) => {
+    expect(extractJdTitle(line)).toBe(title);
+  });
+
+  it('strips location tags, company hiring prefixes, and trailing salary parts', () => {
+    expect(
+      extractJdTitle('[Trung Kính-HN] HBLAB tìm kiếm Junior/Middle Golang - Offer up to $1500'),
+    ).toBe('Junior/Middle Golang');
+    expect(
+      extractJdTitle('(HCM) FPT Software tuyển dụng Senior Java Developer | Lương 2000$'),
+    ).toBe('Senior Java Developer');
+    expect(
+      extractJdTitle('[Remote] [US] Acme Corp is hiring Staff Backend Engineer - up to $200k'),
+    ).toBe('Staff Backend Engineer');
+    expect(
+      extractJdTitle('Công ty ABC cần tuyển DevOps Engineer – Thu nhập hấp dẫn'),
+    ).toBe('DevOps Engineer');
+  });
+
+  it('handles a 50 KB hostile line in under 50 ms', () => {
+    const hostile = `[${'a'.repeat(25_000)} ${'b '.repeat(12_500)} - Offer up to $1500`;
+    const start = performance.now();
+    const result = extractJdTitle(hostile);
+    const elapsed = performance.now() - start;
+    expect(result).toBe('');
+    expect(elapsed).toBeLessThan(50);
   });
 });

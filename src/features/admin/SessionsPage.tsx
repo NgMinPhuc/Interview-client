@@ -23,7 +23,20 @@ export function SessionsPage() {
     queryFn: ({ signal }) => api.admin.listUsers(undefined, { signal }),
   });
 
-  const effectiveUserId = selectedUserId || usersQuery.data?.[0]?.id || '';
+  const users = usersQuery.data ?? [];
+  const userNotFound =
+    Boolean(selectedUserId) &&
+    !usersQuery.isPending &&
+    !usersQuery.error &&
+    !users.some((u) => u.id === selectedUserId);
+  const effectiveUserId =
+    usersQuery.isPending || usersQuery.error
+      ? ''
+      : selectedUserId
+        ? userNotFound
+          ? ''
+          : selectedUserId
+        : (users[0]?.id ?? '');
 
   const sessionsQuery = useQuery({
     queryKey: adminKeys.userSessions(
@@ -40,6 +53,8 @@ export function SessionsPage() {
       ),
     enabled: Boolean(effectiveUserId),
   });
+
+  const selectedSession = sessionsQuery.data?.items.find((s) => s.sessionId === selectedSessionId);
 
   function updateParams(patch: Record<string, string | undefined>) {
     const next = new URLSearchParams(searchParams);
@@ -116,7 +131,10 @@ export function SessionsPage() {
                 disabled={usersQuery.isPending || !usersQuery.data?.length}
                 className="rounded-md border border-border bg-elevated px-3 py-2 font-sans text-sm text-fg focus:border-accent focus:outline-none"
               >
-                {(usersQuery.data ?? []).map((u) => (
+                {userNotFound ? (
+                  <option value="">Không tìm thấy người dùng</option>
+                ) : null}
+                {users.map((u) => (
                   <option key={u.id} value={u.id}>
                     {u.fullName} ({u.email})
                   </option>
@@ -153,6 +171,10 @@ export function SessionsPage() {
               message={describeError(usersQuery.error)}
               onRetry={() => void usersQuery.refetch()}
             />
+          ) : userNotFound ? (
+            <p role="status" className="m-0 text-sm text-muted">
+              Không tìm thấy người dùng <span className="font-mono text-fg">{selectedUserId}</span>.
+            </p>
           ) : !effectiveUserId ? (
             <p className="m-0 text-sm text-muted">Không có người dùng nào để hiển thị phiên.</p>
           ) : sessionsQuery.isPending ? (
@@ -175,9 +197,11 @@ export function SessionsPage() {
         </div>
       </Panel>
 
-      {selectedSessionId ? (
+      {selectedSessionId && !userNotFound ? (
         <ReportViewer
           sessionId={selectedSessionId}
+          sessionStatus={selectedSession?.status}
+          statusLoading={usersQuery.isPending || (Boolean(effectiveUserId) && sessionsQuery.isPending)}
           onBack={() => updateParams({ sessionId: undefined })}
         />
       ) : null}

@@ -2,7 +2,8 @@ import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Route, Routes, useLocation } from 'react-router';
 import { describe, expect, it } from 'vitest';
-import { renderSignedIn, renderWithProviders, TEST_USERS } from '../../test/utils';
+import { ApiError } from '../../api/errors';
+import { createTestApi, renderSignedIn, renderWithProviders, TEST_USERS } from '../../test/utils';
 import { LoginPage, RegisterPage } from './index';
 
 function Where() {
@@ -157,5 +158,27 @@ describe('RegisterPage', () => {
   it('redirects already authenticated users away from /register', async () => {
     await renderSignedIn(authRoutes, 'dev', { route: '/register?next=%2F%2Fevil.com' });
     expect(await screen.findByTestId('location')).toHaveTextContent('/app');
+  });
+
+  it('redirects to /login with notice when ACCOUNT_CREATED_LOGIN_FAILED occurs on register', async () => {
+    const user = userEvent.setup();
+    const { api } = createTestApi();
+    api.auth.register = async () => {
+      throw new ApiError(
+        'INTERNAL',
+        'Your account was created, but automatic sign-in failed.',
+        'ACCOUNT_CREATED_LOGIN_FAILED',
+      );
+    };
+    renderWithProviders(authRoutes, { route: '/register', api });
+
+    await user.type(screen.getByLabelText(/Full name/), 'Ada Lovelace');
+    await user.type(screen.getByLabelText(/Email/), 'ada@example.com');
+    await user.type(screen.getByLabelText(/Password/), 'Compiler123!');
+    await user.click(screen.getByRole('button', { name: 'Create account' }));
+
+    expect(await screen.findByRole('heading', { name: 'Sign in to MockTerm' })).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent(/account was created.*sign in below/i);
+    expect(screen.getByLabelText(/Email/)).toHaveValue('ada@example.com');
   });
 });

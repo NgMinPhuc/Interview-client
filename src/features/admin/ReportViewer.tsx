@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
-import { describeError, type AdminReport, type ReportView } from '../../api';
+import { ApiError, describeError, type AdminReport, type AdminSessionStatus, type ReportView } from '../../api';
 import { useApi } from '../../api/ApiProvider';
 import { Badge, Button, ErrorBox, Panel, Spinner } from '../../ui';
 import { adminKeys } from './queries';
@@ -22,7 +22,17 @@ const VIEW_TABS: readonly TabConfig[] = [
 
 export interface ReportViewerProps {
   sessionId: string;
+  sessionStatus?: AdminSessionStatus;
+  statusLoading?: boolean;
   onBack?: () => void;
+}
+
+function isReportNotReadyError(error: unknown): boolean {
+  if (error instanceof ApiError && error.code === 'FAILED_PRECONDITION') {
+    return true;
+  }
+  const msg = describeError(error).toLowerCase();
+  return msg.includes('report is not ready') || msg.includes('not ready');
 }
 
 function SkillBreakdown({ report, showStudyLinks }: { report: AdminReport; showStudyLinks: boolean }) {
@@ -142,13 +152,15 @@ function RecruiterViewContent({ report }: { report: AdminReport }) {
 }
 
 /** Role-scoped report viewer with 3 distinct views: User, Admin (trace/cost), and Recruiter. */
-export function ReportViewer({ sessionId, onBack }: ReportViewerProps) {
+export function ReportViewer({ sessionId, sessionStatus, statusLoading = false, onBack }: ReportViewerProps) {
   const api = useApi();
   const [activeView, setActiveView] = useState<ReportView>('USER');
+  const isNotCompleted = !statusLoading && sessionStatus !== undefined && sessionStatus !== 'COMPLETED';
 
   const reportQuery = useQuery({
     queryKey: adminKeys.adminReport(sessionId, activeView),
     queryFn: ({ signal }) => api.admin.getAdminReport({ sessionId, view: activeView }, { signal }),
+    enabled: !statusLoading && !isNotCompleted,
   });
 
   const activeTab = VIEW_TABS.find((t) => t.view === activeView) ?? VIEW_TABS[0]!;
@@ -204,7 +216,17 @@ export function ReportViewer({ sessionId, onBack }: ReportViewerProps) {
         </div>
 
         {/* Report body */}
-        {reportQuery.isPending ? (
+        {statusLoading ? (
+          <Spinner label={`Loading ${activeTab.label} report`} />
+        ) : isNotCompleted || (reportQuery.error && isReportNotReadyError(reportQuery.error)) ? (
+          <div
+            role="status"
+            className="rounded-lg border border-border bg-elevated/40 px-4 py-3 text-sm text-fg"
+          >
+            Báo cáo chỉ có sau khi phiên phỏng vấn kết thúc.
+            {sessionStatus ? ` Phiên này hiện chưa hoàn thành (${sessionStatus}).` : ' Phiên này hiện chưa hoàn thành.'}
+          </div>
+        ) : reportQuery.isPending ? (
           <Spinner label={`Loading ${activeTab.label} report`} />
         ) : reportQuery.error ? (
           <ErrorBox

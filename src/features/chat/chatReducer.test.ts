@@ -222,14 +222,44 @@ describe('chatReducer', () => {
     expect(errored.error).toBe('Stream interrupted');
   });
 
-  it('C13/C14: guard-blocked turn keeps turnsAsked unchanged, prompts retry on same question, and assigns unique turnNo', () => {
+  it('J6b: REPEAT-blocked turn keeps turnNo and turnsAsked unchanged, while second block counts as a turn without score', () => {
     let state = chatReducer(INITIAL_CHAT_STATE, {
       type: 'SESSION_STARTED',
       session: { ...baseSession, turnsAsked: 0 },
       firstCard: card1,
     });
 
-    state = chatReducer(state, { type: 'STREAM_START', turnNo: 1, answer: 'off-topic' });
+    // First block (REPEAT): does not advance turnNo or turnsAsked, marks attempt 1
+    state = chatReducer(state, { type: 'STREAM_START', turnNo: 1, answer: 'off-topic 1' });
+    state = chatReducer(state, { type: 'FEEDBACK_DELTA', text: 'Answer was off-topic for the current question.' });
+    state = chatReducer(state, {
+      type: 'TURN_NEXT',
+      event: {
+        type: 'next',
+        action: 'probe',
+        reason: 'Next action: probe',
+        card: card1,
+        stateVersion: 2,
+        score: 67,
+        guardBlocked: true,
+        repeat: true,
+      },
+    });
+
+    expect(state.session?.turnsAsked).toBe(0);
+    expect(state.turns).toHaveLength(1);
+    expect(state.turns[0]?.turnNo).toBe(1);
+    expect(state.turns[0]?.attempt).toBe(1);
+    expect(state.turns[0]?.guardBlocked).toBe(true);
+    expect(state.turns[0]?.score).toBeUndefined();
+    expect(state.turns[0]?.next?.reason).toBe('Vui lòng trả lời lại câu hỏi hiện tại.');
+
+    // Second block (counted, moves on to card2): keeps turnNo=1, increments turnsAsked=1, no score, plain skip reason
+    state = chatReducer(state, { type: 'STREAM_START', turnNo: 2, answer: 'off-topic 2' });
+    expect(state.turns).toHaveLength(2);
+    expect(state.turns[1]?.turnNo).toBe(1);
+    expect(state.streamingTurnNo).toBe(1);
+
     state = chatReducer(state, { type: 'FEEDBACK_DELTA', text: 'Answer was off-topic for the current question.' });
     state = chatReducer(state, {
       type: 'TURN_NEXT',
@@ -237,21 +267,24 @@ describe('chatReducer', () => {
         type: 'next',
         action: 'advance',
         reason: 'Next action: advance',
-        card: card1,
-        stateVersion: 2,
+        card: card2,
+        stateVersion: 3,
+        score: 67,
         guardBlocked: true,
+        repeat: false,
       },
     });
 
-    expect(state.session?.turnsAsked).toBe(0);
-    expect(state.turns).toHaveLength(1);
-    expect(state.turns[0]?.score).toBeUndefined();
-    expect(state.turns[0]?.next?.reason).toBe('Please answer the current question again.');
+    expect(state.session?.turnsAsked).toBe(1);
+    expect(state.turns[1]?.turnNo).toBe(1);
+    expect(state.turns[1]?.attempt).toBeUndefined();
+    expect(state.turns[1]?.guardBlocked).toBe(true);
+    expect(state.turns[1]?.score).toBeUndefined();
+    expect(state.turns[1]?.next?.reason).toBe('Câu hỏi được bỏ qua và vẫn tính là một lượt.');
 
-    // Even if a duplicate turnNo=1 is dispatched, STREAM_START creates a distinct turnNo=2
-    state = chatReducer(state, { type: 'STREAM_START', turnNo: 1, answer: 'Use context.WithCancel' });
-    expect(state.turns).toHaveLength(2);
-    expect(state.turns[1]?.turnNo).toBe(2);
+    // Next answer advances to Turn 2
+    state = chatReducer(state, { type: 'STREAM_START', turnNo: 3, answer: 'Use B-tree index' });
+    expect(state.turns[2]?.turnNo).toBe(2);
     expect(state.streamingTurnNo).toBe(2);
   });
 });

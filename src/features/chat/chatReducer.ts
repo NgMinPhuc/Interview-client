@@ -1,6 +1,8 @@
 import type { Card, NextAction, Report, Session, SessionDetail, Turn, TurnEvent } from '../../api/types';
 
 export interface ChatTurn extends Turn {
+  attempt?: number;
+  guardBlocked?: boolean;
   next?: {
     action: NextAction;
     reason: string;
@@ -12,6 +14,7 @@ export type ChatPhase = 'idle' | 'loading' | 'submitting' | 'streaming';
 export interface ChatState {
   session: Session | null;
   turns: ChatTurn[];
+  priorCountedTurns: number;
   currentCard: Card | null;
   stateVersion: number;
   phase: ChatPhase;
@@ -19,11 +22,13 @@ export interface ChatState {
   streamingFeedback: string;
   report: Report | null;
   error: string | null;
+  endedNaturally: boolean;
 }
 
 export const INITIAL_CHAT_STATE: ChatState = {
   session: null,
   turns: [],
+  priorCountedTurns: 0,
   currentCard: null,
   stateVersion: 0,
   phase: 'idle',
@@ -31,6 +36,7 @@ export const INITIAL_CHAT_STATE: ChatState = {
   streamingFeedback: '',
   report: null,
   error: null,
+  endedNaturally: false,
 };
 
 export type ChatAction =
@@ -59,13 +65,16 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
         streamingTurnNo: null,
         streamingFeedback: '',
         error: null,
+        endedNaturally: false,
       };
 
     case 'LOAD_SUCCESS': {
       const { detail, report = null } = action;
+      const turns = detail.turns.filter((t) => t.status !== 'ASKED');
       return {
         session: detail.session,
-        turns: detail.turns.filter((t) => t.status !== 'ASKED'),
+        turns,
+        priorCountedTurns: turns.length === 0 ? detail.session.turnsAsked : 0,
         currentCard: detail.currentCard ?? null,
         stateVersion: detail.session.stateVersion,
         phase: 'idle',
@@ -73,6 +82,7 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
         streamingFeedback: '',
         report,
         error: null,
+        endedNaturally: false,
       };
     }
 
@@ -80,6 +90,7 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
       return {
         session: action.session,
         turns: [],
+        priorCountedTurns: 0,
         currentCard: action.firstCard,
         stateVersion: action.session.stateVersion,
         phase: 'idle',
@@ -87,6 +98,7 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
         streamingFeedback: '',
         report: null,
         error: null,
+        endedNaturally: false,
       };
 
     case 'SUBMIT_START':
@@ -97,8 +109,11 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
       };
 
     case 'STREAM_START': {
-      const maxTurnNo = state.turns.reduce((max, t) => Math.max(max, t.turnNo), 0);
-      const turnNo = action.turnNo <= maxTurnNo ? maxTurnNo + 1 : action.turnNo;
+      const lastCountedTurnNo = state.turns.reduce(
+        (max, t) => (t.attempt !== undefined ? max : Math.max(max, t.turnNo)),
+        state.priorCountedTurns,
+      );
+      const turnNo = lastCountedTurnNo + 1;
       const nextTurns: ChatTurn[] = !state.currentCard
         ? state.turns
         : [
@@ -132,18 +147,33 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
 
     case 'TURN_NEXT': {
       const { event } = action;
+      const evaluatingTurn = state.turns.find((t) => t.status === 'EVALUATING');
+      const isRepeat = Boolean(
+        event.guardBlocked &&
+          (event.repeat ?? Boolean(evaluatingTurn && event.card && event.card.cardId === evaluatingTurn.card.cardId)),
+      );
+      const priorAttempts = evaluatingTurn
+        ? state.turns.filter((t) => t.turnNo === evaluatingTurn.turnNo && t.attempt !== undefined).length
+        : 0;
+
       const completedTurns: ChatTurn[] = state.turns.map((t) => {
-        if (t.turnNo !== state.streamingTurnNo) return t;
-        const sameQuestion = Boolean(event.guardBlocked && event.card && event.card.cardId === t.card.cardId);
+        if (t.status !== 'EVALUATING') return t;
+        const reason = isRepeat
+          ? 'Vui lòng trả lời lại câu hỏi hiện tại.'
+          : event.guardBlocked
+            ? 'Câu hỏi được bỏ qua và vẫn tính là một lượt.'
+            : event.reason;
         return {
           ...t,
           status: 'DONE',
           feedback: state.streamingFeedback,
-          score: event.score ?? t.score,
+          score: event.guardBlocked ? undefined : (event.score ?? t.score),
+          guardBlocked: event.guardBlocked || undefined,
+          attempt: isRepeat ? priorAttempts + 1 : undefined,
           sources: event.sources && event.sources.length > 0 ? event.sources : t.sources,
           next: {
             action: event.action,
-            reason: sameQuestion ? 'Please answer the current question again.' : event.reason,
+            reason,
           },
         };
       });
@@ -153,10 +183,7 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
         ? {
             ...state.session,
             status: isStop ? 'COMPLETED' : 'IN_PROGRESS',
-            turnsAsked:
-              isStop || event.guardBlocked
-                ? state.session.turnsAsked
-                : state.session.turnsAsked + 1,
+            turnsAsked: isRepeat ? state.session.turnsAsked : state.session.turnsAsked + 1,
             stateVersion: event.stateVersion,
           }
         : null;
@@ -170,6 +197,7 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
         phase: 'idle',
         streamingTurnNo: null,
         streamingFeedback: '',
+        endedNaturally: isStop,
       };
     }
 
@@ -179,11 +207,13 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
       }
       const byTurnNo = new Map(action.detail.turns.map((t) => [t.turnNo, t]));
       const mergedTurns: ChatTurn[] = state.turns.map((t) => {
+        if (t.attempt !== undefined) return t;
         const remote = byTurnNo.get(t.turnNo);
         if (!remote) return t;
         return {
           ...remote,
-          score: remote.score ?? t.score,
+          score: t.guardBlocked ? undefined : (remote.score ?? t.score),
+          guardBlocked: t.guardBlocked,
           sources: remote.sources.length > 0 ? remote.sources : t.sources,
           next: t.next,
         };
@@ -206,6 +236,7 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
         streamingTurnNo: null,
         streamingFeedback: '',
         error: null,
+        endedNaturally: false,
       };
 
     case 'REPORT_LOADED':

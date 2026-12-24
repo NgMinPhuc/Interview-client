@@ -97,7 +97,7 @@ describe('ChatPage', () => {
       expect(within(turn1).getByText(/Covered:/)).toBeInTheDocument();
     });
     expect(await within(turn1).findByText('advance')).toBeInTheDocument();
-    expect(within(turn1).getByText('Moving to the next skill.')).toBeInTheDocument();
+    expect(within(turn1).getByText('Chuyển sang kỹ năng tiếp theo.')).toBeInTheDocument();
 
     // Expand RAG sources
     const sourcesBtn = await within(turn1).findByRole('button', { name: /Sources \(1\)/ });
@@ -143,7 +143,7 @@ describe('ChatPage', () => {
 
     const badTypeFile = new File(['pngdata'], 'photo.png', { type: 'image/png' });
     await user.upload(fileInput, badTypeFile);
-    expect(await screen.findByText(/Unsupported file type/i)).toBeInTheDocument();
+    expect(await screen.findByText(/Loại tệp không được hỗ trợ/i)).toBeInTheDocument();
     expect(screen.queryByText(/Selected: photo\.png/)).not.toBeInTheDocument();
 
     const pdfFile = new File(['%PDF-1.4'], 'resume.pdf', { type: 'application/pdf' });
@@ -153,7 +153,7 @@ describe('ChatPage', () => {
 
     const oversizedFile = new File(['a'.repeat(101 * 1024)], 'huge.txt', { type: 'text/plain' });
     await user.upload(fileInput, oversizedFile);
-    expect(await screen.findByText(/CV file is too large/i)).toBeInTheDocument();
+    expect(await screen.findByText(/vượt quá giới hạn 50\.000 ký tự/i)).toBeInTheDocument();
     expect(screen.queryByText(/Selected: huge\.txt/)).not.toBeInTheDocument();
   });
 
@@ -192,10 +192,11 @@ describe('ChatPage', () => {
 
     // Empty update shows validation error while preserving extracted skill matrix
     await user.click(screen.getByRole('button', { name: 'Save CV' }));
-    expect(await screen.findByText(/The CV is empty/i)).toBeInTheDocument();
+    expect(await screen.findByText(/Nội dung CV đang trống./i)).toBeInTheDocument();
     expect(within(skillMatrix).getByText('go.concurrency')).toBeInTheDocument();
 
     // Stream side-by-side diff rewrite suggestions
+    await user.type(screen.getByLabelText(/Target Job Description/i), 'Senior Go Engineer');
     const diffBoard = screen.getByRole('region', { name: 'Side-by-side diff review board' });
     await user.click(within(diffBoard).getByRole('button', { name: 'Suggest improvements' }));
 
@@ -289,6 +290,7 @@ describe('ChatPage', () => {
     await user.click(screen.getByRole('button', { name: 'Save CV' }));
     expect(await screen.findByText('go.concurrency')).toBeInTheDocument();
 
+    await user.type(screen.getByLabelText(/Target Job Description/i), 'Senior Go Engineer');
     const diffBoard = screen.getByRole('region', { name: 'Side-by-side diff review board' });
     await user.click(within(diffBoard).getByRole('button', { name: 'Suggest improvements' }));
     expect(await within(diffBoard).findByText('Experience > Payments API')).toBeInTheDocument();
@@ -322,6 +324,7 @@ describe('ChatPage', () => {
     await user.click(screen.getByRole('button', { name: 'Save CV' }));
     expect(await screen.findByText('go.concurrency')).toBeInTheDocument();
 
+    await user.type(screen.getByLabelText(/Target Job Description/i), 'Senior Go Engineer');
     const diffBoard = screen.getByRole('region', { name: 'Side-by-side diff review board' });
     await user.click(within(diffBoard).getByRole('button', { name: 'Suggest improvements' }));
     expect(await within(diffBoard).findByText('Experience > Payments API')).toBeInTheDocument();

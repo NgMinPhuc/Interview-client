@@ -40,6 +40,7 @@ import type {
   SkillReport,
   Source,
 } from '../types';
+import { TOPIC_JD_PREFIX } from './cv';
 import { timestampToIso } from './mappers';
 
 const ACTIONS: Partial<Record<PolicyAction, NextAction>> = {
@@ -124,20 +125,144 @@ export function writeSessionMaxTurns(sessionId: string, maxTurns: number): void 
 }
 
 export function fallbackSessionTitle(startedAt: string): string {
+  if (!startedAt) return 'Phiên phỏng vấn';
+  const d = new Date(startedAt);
+  if (!Number.isNaN(d.getTime())) {
+    const year = d.getFullYear();
+    const month = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `Phiên phỏng vấn ${year}-${month}-${day}`;
+  }
   const datePart = startedAt.slice(0, 10);
   return datePart ? `Phiên phỏng vấn ${datePart}` : 'Phiên phỏng vấn';
 }
 
-/** Title, max turns and state version do not exist in the contract. */
-export function toSession(s: SessionSummary): Session {
+export function sessionMetaFromJdTitle(
+  jdTitle: string | undefined,
+): { mode?: SessionMode; title: string } | undefined {
+  const trimmed = jdTitle?.trim();
+  if (!trimmed) return undefined;
+  if (trimmed.startsWith(TOPIC_JD_PREFIX)) {
+    const topic = trimmed.slice(TOPIC_JD_PREFIX.length).trim();
+    return topic ? { mode: 'TOPIC', title: topic } : undefined;
+  }
+  // Server cannot distinguish JD from PERSONALIZED by JD title alone; leave mode unset.
+  return { title: trimmed };
+}
+
+const JD_TITLE_LABEL_RE =
+  /^(?:position|job\s+title|role|title|vị\s+trí(?:\s+tuyển\s+dụng)?|chức\s+danh)\s*[:：\-–—]\s*(.+)$/i;
+
+const JD_SECTION_HEADING_RE =
+  /^(?:who\s+we\s+are|about\s+(?:us|the\s+(?:company|role|team|opportunity)|our\s+(?:company|team)|\S+(?:\s+\S+)?)|an\s+overview\b|company\s+overview|our\s+(?:mission|team|company|values|culture)|overview|summary|introduction|job\s+description|what\s+(?:is\s+the\s+role|you(?:'ll|\s+will)\b|we(?:'re|\s+are)\s+looking\s+for|we\s+offer)|why\s+you(?:'ll|\s+will)\b|(?:key\s+|core\s+)?responsibilities|roles?\s*(?:&|and)\s*responsibilit(?:y|ies)|(?:minimum\s+|basic\s+|key\s+|core\s+|required\s+)?(?:requirements?|qualifications?|skills?)|nice\s+to\s+haves?|preferred(?:\s+(?:qualifications?|skills?))?|benefits(?:\s+and\s+perks)?|perks|the\s+(?:role|team|opportunity|community\s+you\s+will\s+join|difference\s+you\b|impact\s+you\b)|why\s+join\s+us|you\s+(?:should|may|might)\b|hiring\s+and\b|available\s+locations?\b|mô\s+tả\s+công\s+việc|giới\s+thiệu\b|yêu\s+cầu\b|trình\s+độ\b|quyền\s+lợi\b|phúc\s+lợi\b|nhiệm\s+vụ\b|trách\s+nhiệm\b|ứng\s+tuyển\b|thông\s+tin\s+chung|tổng\s+quan)\b/i;
+
+const JD_METADATA_LINE_RE =
+  /^(?:https?:\/\/|location|available\s+location|salary|compensation|department|company|workplace|employment\s+type|địa\s+điểm|mức\s+lương|công\s+ty|hình\s+thức|kinh\s+nghiệm)\s*[:：]/i;
+
+const JD_SENTENCE_START_RE =
+  /^(?:we\s+(?:are|'re|build|enable|help)|as\s+(?:a|an|the)\s+|you\s+will\s+|at\s+[A-Z]|our\s+\w+\s+(?:is|are)\s+|in\s+this\s+role\b|join\s+us\b|ready\s+to\b|chúng\s+tôi\b|bạn\s+sẽ\b)/i;
+
+const JD_TRAILING_SALARY_RE =
+  /\s+[-–—|]\s*(?:offer\b|up\s+to\b|upto\b|lương\b|mức\s+lương\b|thu\s+nhập\b|salary\b|income\b).*$/i;
+
+const JD_HIRING_PHRASE_RE =
+  /\b(?:tìm\s+kiếm|tuyển\s+dụng|cần\s+tuyển|tuyển|is\s+hiring|hiring(?!\s+manager))\b\s*[:：\-–—]?\s*/i;
+
+const RECRUITER_TITLE_RE = /^(?:chuyên\s+viên|nhân\s+viên|trưởng\s+phòng)\s+tuyển\s+dụng\b/i;
+
+function stripLeadingTags(line: string): string {
+  let cur = line.trim();
+  while (cur.startsWith('[') || cur.startsWith('(')) {
+    const close = cur[0] === '[' ? ']' : ')';
+    const idx = cur.indexOf(close);
+    if (idx === -1 || idx > 60) break;
+    const rest = cur.slice(idx + 1).trim();
+    if (!rest) return cur.slice(1, idx).trim();
+    cur = rest;
+  }
+  return cur;
+}
+
+function normalizeJdTitleCandidate(line: string): string {
+  let cur = stripLeadingTags(line);
+  cur = cur.replace(JD_TRAILING_SALARY_RE, '').trim();
+  if (!JD_SECTION_HEADING_RE.test(cur) && !RECRUITER_TITLE_RE.test(cur)) {
+    const m = JD_HIRING_PHRASE_RE.exec(cur);
+    if (m && m.index <= 60) {
+      const after = cur.slice(m.index + m[0].length).trim();
+      if (after.length > 0) {
+        cur = after;
+      }
+    }
+  }
+  return cur;
+}
+
+function cleanJdLine(raw: string): string {
+  return raw
+    .trim()
+    .replace(/[\u2018\u2019]/g, "'")
+    .replace(/^#+\s*/, '')
+    .replace(/^[*_•▪◦–—-]+\s*/, '')
+    .replace(/[*_]+$/, '')
+    .trim();
+}
+
+function looksLikeJobTitle(line: string): boolean {
+  if (line.length < 3 || line.length > 80) return false;
+  const words = line.split(/\s+/);
+  if (words.length > 8) return false;
+  if (/[.!?;:…]$/.test(line) || /\.\s+/.test(line)) return false;
+  if (/@/.test(line) || JD_METADATA_LINE_RE.test(line)) return false;
+  if (JD_SECTION_HEADING_RE.test(line)) return false;
+  if (JD_SENTENCE_START_RE.test(line)) return false;
+  if (/^[\d\s/.-]+$/.test(line)) return false;
+  return true;
+}
+
+/**
+ * Extract a concise job title from raw JD text (English or Vietnamese).
+ * Prefers explicitly labelled lines ("Position:", "Job title:", "Vị trí:"),
+ * otherwise picks the first short, non-sentence, non-heading line near the top.
+ * Returns empty string when no suitable title line is found.
+ */
+export function extractJdTitle(rawText: string | undefined): string {
+  if (!rawText) return '';
+  const lines = rawText
+    .split('\n')
+    .map(cleanJdLine)
+    .filter(Boolean);
+
+  for (const line of lines.slice(0, 30)) {
+    const m = JD_TITLE_LABEL_RE.exec(line);
+    if (!m) continue;
+    const value = cleanJdLine(m[1] ?? '');
+    if (value.length >= 2 && value.length <= 80 && !/\.\s+/.test(value)) {
+      return value;
+    }
+  }
+
+  for (const line of lines.slice(0, 5)) {
+    const candidate = normalizeJdTitleCandidate(line);
+    if (looksLikeJobTitle(candidate)) {
+      return candidate;
+    }
+  }
+
+  return '';
+}
+
+export function toSession(s: SessionSummary, jdTitle?: string): Session {
   const startedAt = timestampToIso(s.startedAt);
-  const meta = readSessionMeta(s.sessionId);
+  const serverMeta = sessionMetaFromJdTitle(jdTitle);
+  const storedMeta = readSessionMeta(s.sessionId);
+  const serverMaxTurns = typeof s.maxTurns === 'number' && s.maxTurns > 0 ? s.maxTurns : 0;
   return {
     id: s.sessionId,
-    mode: meta?.mode,
+    mode: serverMeta?.mode ?? storedMeta?.mode,
     status: SESSION_STATUS[s.status] ?? 'PREPARING',
-    title: meta?.title || fallbackSessionTitle(startedAt),
-    maxTurns: readSessionMaxTurns(s.sessionId),
+    title: serverMeta?.title || storedMeta?.title || fallbackSessionTitle(startedAt),
+    maxTurns: serverMaxTurns > 0 ? serverMaxTurns : readSessionMaxTurns(s.sessionId),
     turnsAsked: s.turnCount,
     stateVersion: 0,
     createdAt: startedAt,

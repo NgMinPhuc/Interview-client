@@ -8,11 +8,12 @@ import {
   type FormEvent,
   type KeyboardEvent,
 } from 'react';
-import { Navigate, Route, Routes } from 'react-router';
+import { Navigate, Route, Routes, useLocation, useSearchParams } from 'react-router';
 import { useApi } from '../../api/ApiProvider';
 import { describeError } from '../../api/errors';
 import type { Card, Report, Session, SessionDetail, SessionMode } from '../../api/types';
 import { useAuth } from '../../auth';
+import { clearAnswerDraft, readAnswerDraft, writeAnswerDraft } from '../../auth/draftStorage';
 import { AsciiSpinner, Badge, type BadgeTone, Button, EmptyState, ErrorBox } from '../../ui';
 import { CandidateLayout } from './CandidateLayout';
 import { INITIAL_CHAT_STATE, chatReducer } from './chatReducer';
@@ -40,10 +41,17 @@ const MODE_TONE: Record<SessionMode, BadgeTone> = {
   PERSONALIZED: 'neutral',
 };
 
+function isFocusLost(): boolean {
+  const active = document.activeElement;
+  return !active || active === document.body || active === document.documentElement;
+}
+
 function InterviewWorkspace() {
   const { user } = useAuth();
   const api = useApi();
   const queryClient = useQueryClient();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const urlSessionId = searchParams.get('session');
 
   const {
     data: sessions = [],
@@ -66,6 +74,11 @@ function InterviewWorkspace() {
   const streamEndRef = useRef<HTMLDivElement | null>(null);
   const submitInFlightRef = useRef<AbortController | null>(null);
   const endInFlightRef = useRef(false);
+  const loadedSessionIdRef = useRef<string | null>(null);
+  const answerInputRef = useRef<HTMLTextAreaElement | null>(null);
+  const completedResultRef = useRef<HTMLHeadingElement | null>(null);
+  const reportHeadingRef = useRef<HTMLHeadingElement | null>(null);
+  const pendingFocusRef = useRef<'answer' | 'report' | null>(null);
 
   const cancelInFlight = useCallback(() => {
     abortRef.current?.abort();
@@ -104,55 +117,79 @@ function InterviewWorkspace() {
     [api],
   );
 
-  const handleSelectSession = async (sessionId: string) => {
-    cancelInFlight();
-    submitInFlightRef.current = null;
-    setSubmitting(false);
-    endInFlightRef.current = false;
-    setEnding(false);
-    const controller = new AbortController();
-    abortRef.current = controller;
+  const handleSelectSession = useCallback(
+    async (sessionId: string, syncUrl = true) => {
+      cancelInFlight();
+      submitInFlightRef.current = null;
+      setSubmitting(false);
+      endInFlightRef.current = false;
+      setEnding(false);
+      loadedSessionIdRef.current = sessionId;
+      if (syncUrl && urlSessionId !== sessionId) {
+        setSearchParams({ session: sessionId });
+      }
+      const controller = new AbortController();
+      abortRef.current = controller;
 
-    setActiveTab('chat');
-    setAnswer('');
-    setReportLoading(false);
-    setReportError(null);
-    dispatch({ type: 'LOAD_START' });
+      setActiveTab('chat');
+      setAnswer(readAnswerDraft(user?.id, sessionId));
+      setReportLoading(false);
+      setReportError(null);
+      dispatch({ type: 'LOAD_START' });
 
-    try {
-      const detail = await api.interview.getSession(sessionId, { signal: controller.signal });
-      let report: Report | null = null;
-      if (detail.session.status === 'COMPLETED') {
-        try {
-          report = await api.interview.getReport(sessionId, { signal: controller.signal });
-        } catch (err) {
-          if (!controller.signal.aborted) {
-            setReportError(describeError(err));
+      try {
+        const detail = await api.interview.getSession(sessionId, { signal: controller.signal });
+        let report: Report | null = null;
+        if (detail.session.status === 'COMPLETED') {
+          try {
+            report = await api.interview.getReport(sessionId, { signal: controller.signal });
+          } catch (err) {
+            if (!controller.signal.aborted) {
+              setReportError(describeError(err));
+            }
           }
         }
+        if (!controller.signal.aborted) {
+          dispatch({ type: 'LOAD_SUCCESS', detail, report });
+        }
+      } catch (err) {
+        if (!controller.signal.aborted) {
+          dispatch({ type: 'ERROR', message: describeError(err) });
+        }
       }
-      if (!controller.signal.aborted) {
-        dispatch({ type: 'LOAD_SUCCESS', detail, report });
-      }
-    } catch (err) {
-      if (!controller.signal.aborted) {
-        dispatch({ type: 'ERROR', message: describeError(err) });
-      }
-    }
-  };
+    },
+    [api, cancelInFlight, setSearchParams, urlSessionId, user?.id],
+  );
 
-  const handleNewSession = () => {
-    cancelInFlight();
-    submitInFlightRef.current = null;
-    setSubmitting(false);
-    endInFlightRef.current = false;
-    setEnding(false);
-    setActiveTab('chat');
-    setAnswer('');
-    setReportLoading(false);
-    setReportError(null);
-    dispatch({ type: 'RESET' });
-  };
+  const handleNewSession = useCallback(
+    (syncUrl = true) => {
+      cancelInFlight();
+      submitInFlightRef.current = null;
+      setSubmitting(false);
+      endInFlightRef.current = false;
+      setEnding(false);
+      loadedSessionIdRef.current = null;
+      if (syncUrl && urlSessionId) {
+        setSearchParams({});
+      }
+      setActiveTab('chat');
+      setAnswer('');
+      setReportLoading(false);
+      setReportError(null);
+      dispatch({ type: 'RESET' });
+    },
+    [cancelInFlight, setSearchParams, urlSessionId],
+  );
+
+  useEffect(() => {
+    if (urlSessionId) {
+      if (loadedSessionIdRef.current !== urlSessionId) {
+        void handleSelectSession(urlSessionId, false);
+      }
+    } else if (loadedSessionIdRef.current !== null) {
+      handleNewSession(false);
+    }
+  }, [urlSessionId, handleSelectSession, handleNewSession]);
 
   const handleSessionStarted = (session: Session, firstCard: Card) => {
     cancelInFlight();
@@ -160,10 +197,15 @@ function InterviewWorkspace() {
     setSubmitting(false);
     endInFlightRef.current = false;
     setEnding(false);
+    loadedSessionIdRef.current = session.id;
+    if (urlSessionId !== session.id) {
+      setSearchParams({ session: session.id });
+    }
     setActiveTab('chat');
-    setAnswer('');
+    setAnswer(readAnswerDraft(user?.id, session.id));
     setReportLoading(false);
     setReportError(null);
+    pendingFocusRef.current = 'answer';
     dispatch({ type: 'SESSION_STARTED', session, firstCard });
     void fetchSessions();
   };
@@ -180,6 +222,7 @@ function InterviewWorkspace() {
         signal: controller.signal,
       });
       if (!controller.signal.aborted) {
+        pendingFocusRef.current = 'answer';
         dispatch({
           type: 'SESSION_STARTED',
           session: started.session,
@@ -213,6 +256,7 @@ function InterviewWorkspace() {
 
     const sessionId = state.session.id;
     const expectedCard = state.currentCard;
+    pendingFocusRef.current = 'answer';
     dispatch({ type: 'SUBMIT_START' });
 
     try {
@@ -245,6 +289,7 @@ function InterviewWorkspace() {
       if (controller.signal.aborted) return;
 
       setAnswer('');
+      clearAnswerDraft(user?.id, sessionId);
       dispatch({ type: 'STREAM_START', turnNo, answer: trimmed });
 
       let receivedNext = false;
@@ -269,15 +314,24 @@ function InterviewWorkspace() {
             // Non-fatal: turn feedback and next card are already displayed.
           }
 
+          const isRepeat = Boolean(
+            event.guardBlocked &&
+              (event.repeat ?? (event.card && event.card.cardId === expectedCard.cardId)),
+          );
           const maxTurns = hydratedDetail?.session.maxTurns || state.session.maxTurns;
           const gradedTurns =
             hydratedDetail && hydratedDetail.turns.length > 0
               ? hydratedDetail.turns.filter((t) => t.status === 'DONE').length
               : hydratedDetail
                 ? hydratedDetail.session.turnsAsked
-                : state.session.turnsAsked + (event.guardBlocked ? 0 : 1);
+                : state.session.turnsAsked + (isRepeat ? 0 : 1);
 
-          if (event.action === 'stop') {
+          const serverCompleted =
+            event.action === 'stop' ||
+            !event.card ||
+            hydratedDetail?.session.status === 'COMPLETED';
+
+          if (serverCompleted) {
             void loadReport(sessionId, controller.signal);
           } else if (maxTurns > 0 && gradedTurns >= maxTurns) {
             try {
@@ -336,6 +390,7 @@ function InterviewWorkspace() {
       const ended = await api.interview.endSession(sessionId, { signal: controller.signal });
       if (controller.signal.aborted) return;
       dispatch({ type: 'SESSION_ENDED', session: ended });
+      pendingFocusRef.current = 'report';
       setActiveTab('report');
       void loadReport(sessionId, controller.signal);
       void fetchSessions();
@@ -361,6 +416,29 @@ function InterviewWorkspace() {
   const isBusy = state.phase !== 'idle' || submitting;
   const hasReportReady = activeSession?.status === 'COMPLETED';
 
+  useEffect(() => {
+    if (pendingFocusRef.current === 'report' && activeTab === 'report') {
+      pendingFocusRef.current = null;
+      if (isFocusLost()) {
+        reportHeadingRef.current?.focus();
+      }
+      return;
+    }
+    if (pendingFocusRef.current === 'answer' && !isBusy && activeTab === 'chat') {
+      if (activeSession?.status === 'COMPLETED') {
+        pendingFocusRef.current = null;
+        if (isFocusLost()) {
+          completedResultRef.current?.focus();
+        }
+      } else if (state.currentCard && answerInputRef.current) {
+        pendingFocusRef.current = null;
+        if (isFocusLost()) {
+          answerInputRef.current.focus();
+        }
+      }
+    }
+  }, [activeTab, isBusy, activeSession?.status, state.currentCard]);
+
   const tabs: { id: ChatViewTab; label: string; indicator?: boolean }[] = [
     { id: 'chat', label: 'Interview' },
     { id: 'report', label: 'Report', indicator: hasReportReady },
@@ -379,12 +457,15 @@ function InterviewWorkspace() {
                 type="button"
                 variant="ghost"
                 className="px-2.5 py-1 text-xs"
-                onClick={handleNewSession}
+                onClick={() => handleNewSession()}
               >
                 ← Quay lại
               </Button>
             ) : null}
-            <h1 className="m-0 truncate font-sans text-base font-semibold tracking-tight text-fg sm:text-lg">
+            <h1
+              tabIndex={-1}
+              className="m-0 truncate font-sans text-base font-semibold tracking-tight text-fg focus:outline-none sm:text-lg"
+            >
               {activeSession ? activeSession.title : 'Phỏng vấn thử'}
             </h1>
             {activeSession?.mode ? (
@@ -603,9 +684,13 @@ function InterviewWorkspace() {
 
                     {state.turns.map((turn) => (
                       <TurnCard
-                        key={turn.turnNo}
+                        key={
+                          turn.attempt !== undefined
+                            ? `${turn.turnNo}-attempt-${turn.attempt}`
+                            : `turn-${turn.turnNo}`
+                        }
                         turn={turn}
-                        isStreaming={state.streamingTurnNo === turn.turnNo}
+                        isStreaming={state.phase === 'streaming' && turn.status === 'EVALUATING'}
                         streamingFeedback={state.streamingFeedback}
                       />
                     ))}
@@ -641,9 +726,20 @@ function InterviewWorkspace() {
                     {activeSession.status === 'COMPLETED' ? (
                       <div className="px-card flex flex-wrap items-center justify-between gap-3 p-4 text-xs">
                         <div className="space-y-0.5">
-                          <p className="m-0 font-sans text-sm font-semibold text-fg">
+                          <h2
+                            ref={completedResultRef}
+                            tabIndex={-1}
+                            className="m-0 font-sans text-sm font-semibold text-fg focus:outline-none"
+                          >
                             Interview session completed
-                          </p>
+                          </h2>
+                          {state.endedNaturally &&
+                          activeSession.maxTurns > 0 &&
+                          activeSession.turnsAsked < activeSession.maxTurns ? (
+                            <p className="m-0 font-sans text-muted">
+                              Phiên kết thúc sớm ({activeSession.turnsAsked}/{activeSession.maxTurns} câu) vì đã hỏi hết câu hỏi phù hợp cho chủ đề này.
+                            </p>
+                          ) : null}
                           <p className="m-0 font-sans text-muted">
                             Inspect your per-skill scores, coverage gaps, and RAG citations.
                           </p>
@@ -668,9 +764,14 @@ function InterviewWorkspace() {
                     <form onSubmit={handleAnswerSubmit} className="mx-auto max-w-3xl">
                       <div className="border-2 border-border bg-bg p-3 transition-colors focus-within:border-accent">
                         <textarea
+                          ref={answerInputRef}
                           aria-label="Your answer"
                           value={answer}
-                          onChange={(e) => setAnswer(e.target.value)}
+                          onChange={(e) => {
+                            const next = e.target.value;
+                            setAnswer(next);
+                            writeAnswerDraft(user?.id, activeSession.id, next);
+                          }}
                           onKeyDown={handleAnswerKeyDown}
                           rows={3}
                           disabled={isBusy}
@@ -703,6 +804,7 @@ function InterviewWorkspace() {
                 error={reportError}
                 onRetry={handleRetryReport}
                 sessionCompleted={activeSession?.status === 'COMPLETED'}
+                headingRef={reportHeadingRef}
               />
             </div>
           )}
@@ -713,6 +815,22 @@ function InterviewWorkspace() {
 }
 
 export default function ChatPage() {
+  const location = useLocation();
+  const prevPathRef = useRef(location.pathname);
+
+  useEffect(() => {
+    if (prevPathRef.current === location.pathname) return;
+    prevPathRef.current = location.pathname;
+    if (!isFocusLost()) return;
+    const heading = document.querySelector<HTMLElement>('main h1, h1');
+    if (heading) {
+      if (!heading.hasAttribute('tabindex')) {
+        heading.setAttribute('tabindex', '-1');
+      }
+      heading.focus();
+    }
+  }, [location.pathname]);
+
   return (
     <Routes>
       <Route index element={<DashboardPage />} />

@@ -3,54 +3,12 @@ import { useApi } from '../../api/ApiProvider';
 import { describeError } from '../../api/errors';
 import type { Card, Session, SessionMode } from '../../api/types';
 import { Button, ErrorBox, Select, TextArea, TextField } from '../../ui';
+import { isBinaryCvFile, validateCvFile, validateCvTextLength } from './cvValidation';
 
 interface NewSessionFormProps {
   onStarted: (session: Session, firstCard: Card) => void;
   onJdCreated?: (jdId: string) => void;
   onCvUploaded?: () => void;
-}
-
-const MAX_TEXT_CV_FILE_BYTES = 100 * 1024;
-const MAX_BINARY_CV_FILE_BYTES = 5 * 1024 * 1024;
-const TEXT_CV_EXTENSIONS = ['.txt', '.md', '.text'];
-const BINARY_CV_EXTENSIONS = ['.pdf', '.docx'];
-const ALLOWED_TEXT_MIME_TYPES = new Set(['', 'text/plain', 'text/markdown', 'text/x-markdown']);
-const ALLOWED_BINARY_MIME_TYPES = new Set([
-  '',
-  'application/pdf',
-  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-  'application/octet-stream',
-]);
-
-function isBinaryCvFile(file: File): boolean {
-  const lowerName = file.name.toLowerCase();
-  return BINARY_CV_EXTENSIONS.some((ext) => lowerName.endsWith(ext));
-}
-
-function validateCvFile(file: File): string | null {
-  const lowerName = file.name.toLowerCase();
-  const isBinary = isBinaryCvFile(file);
-  const isText = TEXT_CV_EXTENSIONS.some((ext) => lowerName.endsWith(ext));
-  if (!isBinary && !isText) {
-    return 'Unsupported file type. Choose a .pdf, .docx, .txt, .md, or .text file.';
-  }
-  const mime = file.type.toLowerCase();
-  if (isBinary) {
-    if (!ALLOWED_BINARY_MIME_TYPES.has(mime)) {
-      return 'Unsupported file type. Choose a .pdf, .docx, .txt, .md, or .text file.';
-    }
-    if (file.size > MAX_BINARY_CV_FILE_BYTES) {
-      return 'CV file is too large (max 5 MB for PDF/DOCX).';
-    }
-    return null;
-  }
-  if (!ALLOWED_TEXT_MIME_TYPES.has(mime)) {
-    return 'Unsupported file type. Choose a .pdf, .docx, .txt, .md, or .text file.';
-  }
-  if (file.size > MAX_TEXT_CV_FILE_BYTES) {
-    return 'CV file is too large (max 100 KB).';
-  }
-  return null;
 }
 
 const MODES: { value: SessionMode; label: string; hint: string }[] = [
@@ -110,18 +68,29 @@ export function NewSessionForm({ onStarted, onJdCreated, onCvUploaded }: NewSess
     }
 
     setError(null);
-    setCvFile(file);
     if (!isBinaryCvFile(file) && typeof file.text === 'function') {
       try {
         const text = await file.text();
-        if (fileReadSeqRef.current === readSeq && text) {
+        if (fileReadSeqRef.current !== readSeq) return;
+        const lengthError = validateCvTextLength(text);
+        if (lengthError) {
+          setCvFile(null);
+          setError(lengthError);
+          e.target.value = '';
+          return;
+        }
+        setCvFile(file);
+        if (text) {
           setCvText(text);
         }
       } catch {
-        // File will still be uploaded via { file } if text() fails.
+        setCvFile(file);
       }
     } else if (isBinaryCvFile(file)) {
+      setCvFile(file);
       setCvText('');
+    } else {
+      setCvFile(file);
     }
   };
 
@@ -134,6 +103,26 @@ export function NewSessionForm({ onStarted, onJdCreated, onCvUploaded }: NewSess
     if (mode !== 'TOPIC' && !jobDescription.trim()) {
       setError('Vui lòng nhập mô tả công việc (JD) trước khi bắt đầu.');
       return;
+    }
+    if (mode === 'PERSONALIZED') {
+      if (cvFile && !isBinaryCvFile(cvFile) && typeof cvFile.text === 'function') {
+        try {
+          const fileText = await cvFile.text();
+          const lengthError = validateCvTextLength(fileText);
+          if (lengthError) {
+            setError(lengthError);
+            return;
+          }
+        } catch {
+          // Fall through to upload.
+        }
+      } else if (!cvFile && cvText) {
+        const lengthError = validateCvTextLength(cvText);
+        if (lengthError) {
+          setError(lengthError);
+          return;
+        }
+      }
     }
 
     submitAbortRef.current?.abort();
@@ -313,7 +302,7 @@ export function NewSessionForm({ onStarted, onJdCreated, onCvUploaded }: NewSess
                   htmlFor={fileInputId}
                   className="font-sans text-xs font-semibold uppercase tracking-wider text-muted"
                 >
-                  cv file (.pdf, .docx ≤ 5 MB · .txt, .md ≤ 100 KB)
+                  cv file (.pdf, .docx ≤ 5 MB · .txt, .md ≤ 50.000 ký tự)
                 </label>
                 <input
                   id={fileInputId}

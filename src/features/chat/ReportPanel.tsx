@@ -1,5 +1,7 @@
-import type { Report } from '../../api/types';
+import { useState, type Ref } from 'react';
+import type { Report, Source } from '../../api/types';
 import { AsciiSpinner, Badge, EmptyState, ErrorBox } from '../../ui';
+import { cleanSourcePassage } from './cvDisplay';
 
 interface ReportPanelProps {
   report: Report | null;
@@ -7,9 +9,49 @@ interface ReportPanelProps {
   error: string | null;
   onRetry?: () => void;
   sessionCompleted?: boolean;
+  headingRef?: Ref<HTMLHeadingElement>;
 }
 
 const PROGRESS_SEGMENTS = 20;
+const CITATION_PREVIEW_LIMIT = 400;
+
+function truncateCitation(text: string): string {
+  if (text.length <= CITATION_PREVIEW_LIMIT) return text;
+  const slice = text.slice(0, CITATION_PREVIEW_LIMIT);
+  const lastSpace = slice.lastIndexOf(' ');
+  const cutoff = lastSpace >= CITATION_PREVIEW_LIMIT - 60 ? lastSpace : CITATION_PREVIEW_LIMIT;
+  return `${slice.slice(0, cutoff).trimEnd()}…`;
+}
+
+function CitationItem({ src }: { src: Source }) {
+  const [expanded, setExpanded] = useState(false);
+  const cleaned = cleanSourcePassage(src.snippet);
+  const isLong = cleaned.length > CITATION_PREVIEW_LIMIT;
+  const display = isLong && !expanded ? truncateCitation(cleaned) : cleaned;
+
+  return (
+    <li className="border-2 border-border bg-bg p-3">
+      <p className="m-0 flex flex-wrap items-center gap-1.5">
+        <span className="font-semibold text-accent">{src.title}</span>
+        <span aria-hidden="true" className="text-muted">
+          /
+        </span>
+        <span className="font-mono text-[11px] text-muted">{src.headingPath}</span>
+      </p>
+      <p className="m-0 mt-1.5 whitespace-pre-wrap font-sans text-fg/90">{display}</p>
+      {isLong ? (
+        <button
+          type="button"
+          aria-expanded={expanded}
+          onClick={() => setExpanded((prev) => !prev)}
+          className="mt-2 inline-flex cursor-pointer items-center border border-border bg-surface px-2 py-0.5 font-sans text-[11px] font-medium text-accent hover:border-accent"
+        >
+          {expanded ? 'Thu gọn' : 'Xem thêm'}
+        </button>
+      ) : null}
+    </li>
+  );
+}
 
 export function ReportPanel({
   report,
@@ -17,6 +59,7 @@ export function ReportPanel({
   error,
   onRetry,
   sessionCompleted = true,
+  headingRef,
 }: ReportPanelProps) {
   return (
     <section
@@ -24,7 +67,13 @@ export function ReportPanel({
       className="mx-auto w-full max-w-3xl space-y-6 px-4 py-6"
     >
       <header className="space-y-1 border-b-2 border-border pb-4">
-        <h2 className="m-0 font-sans text-2xl font-bold tracking-tight text-fg">Skill Report</h2>
+        <h2
+          ref={headingRef}
+          tabIndex={-1}
+          className="m-0 font-sans text-2xl font-bold tracking-tight text-fg focus:outline-none"
+        >
+          Skill Report
+        </h2>
         <p className="m-0 font-sans text-sm text-muted">
           Per-skill score breakdown, coverage gaps, review topics, and RAG citations.
         </p>
@@ -149,21 +198,7 @@ export function ReportPanel({
                     </p>
                     <ul className="m-0 mt-2.5 flex list-none flex-col gap-2 p-0">
                       {skill.citations.map((src, idx) => (
-                        <li
-                          key={`${src.chunkId}-${idx}`}
-                          className="border-2 border-border bg-bg p-3"
-                        >
-                          <p className="m-0 flex flex-wrap items-center gap-1.5">
-                            <span className="font-semibold text-accent">{src.title}</span>
-                            <span aria-hidden="true" className="text-muted">
-                              /
-                            </span>
-                            <span className="font-mono text-[11px] text-muted">
-                              {src.headingPath}
-                            </span>
-                          </p>
-                          <p className="m-0 mt-1.5 font-sans text-fg/90">{src.snippet}</p>
-                        </li>
+                        <CitationItem key={`${src.chunkId}-${idx}`} src={src} />
                       ))}
                     </ul>
                   </div>
