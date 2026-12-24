@@ -162,6 +162,42 @@ const JD_METADATA_LINE_RE =
 const JD_SENTENCE_START_RE =
   /^(?:we\s+(?:are|'re|build|enable|help)|as\s+(?:a|an|the)\s+|you\s+will\s+|at\s+[A-Z]|our\s+\w+\s+(?:is|are)\s+|in\s+this\s+role\b|join\s+us\b|ready\s+to\b|chúng\s+tôi\b|bạn\s+sẽ\b)/i;
 
+const JD_TRAILING_SALARY_RE =
+  /\s+[-–—|]\s*(?:offer\b|up\s+to\b|upto\b|lương\b|mức\s+lương\b|thu\s+nhập\b|salary\b|income\b).*$/i;
+
+const JD_HIRING_PHRASE_RE =
+  /\b(?:tìm\s+kiếm|tuyển\s+dụng|cần\s+tuyển|tuyển|is\s+hiring|hiring(?!\s+manager))\b\s*[:：\-–—]?\s*/i;
+
+const RECRUITER_TITLE_RE = /^(?:chuyên\s+viên|nhân\s+viên|trưởng\s+phòng)\s+tuyển\s+dụng\b/i;
+
+function stripLeadingTags(line: string): string {
+  let cur = line.trim();
+  while (cur.startsWith('[') || cur.startsWith('(')) {
+    const close = cur[0] === '[' ? ']' : ')';
+    const idx = cur.indexOf(close);
+    if (idx === -1 || idx > 60) break;
+    const rest = cur.slice(idx + 1).trim();
+    if (!rest) return cur.slice(1, idx).trim();
+    cur = rest;
+  }
+  return cur;
+}
+
+function normalizeJdTitleCandidate(line: string): string {
+  let cur = stripLeadingTags(line);
+  cur = cur.replace(JD_TRAILING_SALARY_RE, '').trim();
+  if (!JD_SECTION_HEADING_RE.test(cur) && !RECRUITER_TITLE_RE.test(cur)) {
+    const m = JD_HIRING_PHRASE_RE.exec(cur);
+    if (m && m.index <= 60) {
+      const after = cur.slice(m.index + m[0].length).trim();
+      if (after.length > 0) {
+        cur = after;
+      }
+    }
+  }
+  return cur;
+}
+
 function cleanJdLine(raw: string): string {
   return raw
     .trim()
@@ -207,8 +243,9 @@ export function extractJdTitle(rawText: string | undefined): string {
   }
 
   for (const line of lines.slice(0, 5)) {
-    if (looksLikeJobTitle(line)) {
-      return line;
+    const candidate = normalizeJdTitleCandidate(line);
+    if (looksLikeJobTitle(candidate)) {
+      return candidate;
     }
   }
 

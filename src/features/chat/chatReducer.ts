@@ -22,6 +22,7 @@ export interface ChatState {
   streamingFeedback: string;
   report: Report | null;
   error: string | null;
+  endedNaturally: boolean;
 }
 
 export const INITIAL_CHAT_STATE: ChatState = {
@@ -35,6 +36,7 @@ export const INITIAL_CHAT_STATE: ChatState = {
   streamingFeedback: '',
   report: null,
   error: null,
+  endedNaturally: false,
 };
 
 export type ChatAction =
@@ -63,6 +65,7 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
         streamingTurnNo: null,
         streamingFeedback: '',
         error: null,
+        endedNaturally: false,
       };
 
     case 'LOAD_SUCCESS': {
@@ -79,6 +82,7 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
         streamingFeedback: '',
         report,
         error: null,
+        endedNaturally: false,
       };
     }
 
@@ -94,6 +98,7 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
         streamingFeedback: '',
         report: null,
         error: null,
+        endedNaturally: false,
       };
 
     case 'SUBMIT_START':
@@ -154,9 +159,9 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
       const completedTurns: ChatTurn[] = state.turns.map((t) => {
         if (t.status !== 'EVALUATING') return t;
         const reason = isRepeat
-          ? 'Please answer the current question again.'
+          ? 'Vui lòng trả lời lại câu hỏi hiện tại.'
           : event.guardBlocked
-            ? 'Question skipped and counted as a turn.'
+            ? 'Câu hỏi được bỏ qua và vẫn tính là một lượt.'
             : event.reason;
         return {
           ...t,
@@ -192,6 +197,7 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
         phase: 'idle',
         streamingTurnNo: null,
         streamingFeedback: '',
+        endedNaturally: isStop,
       };
     }
 
@@ -230,6 +236,7 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
         streamingTurnNo: null,
         streamingFeedback: '',
         error: null,
+        endedNaturally: false,
       };
 
     case 'REPORT_LOADED':

@@ -45,8 +45,8 @@ const NUGGET_TAG: Partial<Record<NuggetLabel, string>> = {
 const GUARD_NOTICE: Partial<Record<GuardVerdict, string>> = {
   [GuardVerdict.TOO_SHORT]: 'Câu trả lời quá ngắn để đánh giá đầy đủ. Vui lòng trình bày chi tiết hơn.',
   [GuardVerdict.TOO_LONG]: 'Câu trả lời quá dài (giới hạn tối đa 800 từ). Vui lòng rút gọn rồi gửi lại.',
-  [GuardVerdict.OFF_TOPIC]: 'Answer was off-topic for the current question.',
-  [GuardVerdict.INJECTION]: 'Answer was flagged by the input safety guard.',
+  [GuardVerdict.OFF_TOPIC]: 'Câu trả lời chưa đúng trọng tâm câu hỏi hiện tại.',
+  [GuardVerdict.INJECTION]: 'Câu trả lời bị bộ lọc an toàn chặn.',
 };
 
 const TOO_SHORT_UNBROKEN_NOTICE =
@@ -262,7 +262,7 @@ export function createGrpcInterview(transport: Transport): InterviewApi {
           createdAt: startedAt,
         };
         const firstCard = cached ?? (res.currentQuestion ? toCard(res.currentQuestion) : undefined);
-        if (!firstCard) throw new ApiError('NOT_FOUND', 'No opening question available for this session.');
+        if (!firstCard) throw new ApiError('NOT_FOUND', 'Không có câu hỏi mở đầu cho phiên này.');
         openingCards.delete(sessionId);
         return { session, firstCard };
       }),
@@ -312,7 +312,7 @@ export function createGrpcInterview(transport: Transport): InterviewApi {
       yield {
         type: 'next',
         action,
-        reason: res.isCompleted ? 'Session completed.' : `Next action: ${action}`,
+        reason: res.isCompleted ? 'Phiên phỏng vấn đã kết thúc.' : `Next action: ${action}`,
         card: res.nextQuestion ? toCard(res.nextQuestion) : undefined,
         stateVersion: turnNo + 1,
         score,
@@ -393,7 +393,7 @@ export function createGrpcInterview(transport: Transport): InterviewApi {
     getReport: (sessionId, opts) =>
       call(async () => {
         const res = await client.getReport({ sessionId }, { signal: opts?.signal });
-        if (!res.report) throw new ApiError('NOT_FOUND', 'Report not available for this session.');
+        if (!res.report) throw new ApiError('NOT_FOUND', 'Chưa có báo cáo cho phiên này.');
         return toReport(res.report);
       }),
   };
@@ -428,7 +428,7 @@ export function createGrpcAdminSessions(transport: Transport): AdminSessionsApi 
           { sessionId: input.sessionId, view: REPORT_VIEW_TO_PROTO[input.view] },
           { signal: opts?.signal },
         );
-        if (!res.report) throw new ApiError('NOT_FOUND', 'Report not available for this session.');
+        if (!res.report) throw new ApiError('NOT_FOUND', 'Chưa có báo cáo cho phiên này.');
         return toAdminReport(res.report, res.view, input.view);
       }),
   };

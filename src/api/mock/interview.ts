@@ -188,14 +188,14 @@ export function createMockInterview(db: MockDb): InterviewApi {
     if (done) {
       s.session.status = 'COMPLETED';
       s.session.stateVersion += 1;
-      return { type: 'next', action: 'stop', reason: 'Turn limit reached.', stateVersion: s.session.stateVersion };
+      return { type: 'next', action: 'stop', reason: 'Đã đạt giới hạn số lượt.', stateVersion: s.session.stateVersion };
     }
     const grading = grade(cardById(turn.card.cardId), turn.answer);
     const probe = grading.missing.length > 0 && grading.score < 0.5;
     const card = probe ? cardById(turn.card.cardId) : pickCard(s, s.turns.length);
     s.session.status = 'IN_PROGRESS';
     askCard(s, card);
-    const reason = probe ? 'Key points missing; probing the same skill.' : 'Moving to the next skill.';
+    const reason = probe ? 'Còn thiếu ý chính; hỏi sâu hơn cùng kỹ năng.' : 'Chuyển sang kỹ năng tiếp theo.';
     return { type: 'next', action: probe ? 'probe' : 'advance', reason, card: toCard(card), stateVersion: s.session.stateVersion };
   }
 

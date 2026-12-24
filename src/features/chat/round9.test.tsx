@@ -193,7 +193,7 @@ describe('Round 9: server-driven completion on last turn', () => {
     // First blocked attempt: repeats same question, does not end session.
     await user.type(await screen.findByLabelText(/your answer/i), 'off topic 1');
     await user.click(screen.getByRole('button', { name: 'Submit answer' }));
-    expect(await screen.findByText('Please answer the current question again.')).toBeInTheDocument();
+    expect(await screen.findByText('Vui lòng trả lời lại câu hỏi hiện tại.')).toBeInTheDocument();
     expect(screen.getByText('0/1')).toBeInTheDocument();
     expect(endSpy).not.toHaveBeenCalled();
 

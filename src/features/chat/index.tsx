@@ -733,6 +733,13 @@ function InterviewWorkspace() {
                           >
                             Interview session completed
                           </h2>
+                          {state.endedNaturally &&
+                          activeSession.maxTurns > 0 &&
+                          activeSession.turnsAsked < activeSession.maxTurns ? (
+                            <p className="m-0 font-sans text-muted">
+                              Phiên kết thúc sớm ({activeSession.turnsAsked}/{activeSession.maxTurns} câu) vì đã hỏi hết câu hỏi phù hợp cho chủ đề này.
+                            </p>
+                          ) : null}
                           <p className="m-0 font-sans text-muted">
                             Inspect your per-skill scores, coverage gaps, and RAG citations.
                           </p>
